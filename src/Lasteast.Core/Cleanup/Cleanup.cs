@@ -1,7 +1,9 @@
 namespace Lasteast.Core.Cleanup;
 
 /// <summary>A place where junk accumulates. Only files under <see cref="Root"/> can ever be offered for removal.</summary>
-public sealed record CleanupTarget(string Id, string NameKey, string DescriptionKey, string Root, TimeSpan MinAge, bool RequiresAdmin, bool DefaultSelected);
+/// <param name="BlockingProcess">A program that must be closed before this target is scanned or cleaned (browser caches).</param>
+public sealed record CleanupTarget(string Id, string NameKey, string DescriptionKey, string Root, TimeSpan MinAge, bool RequiresAdmin, bool DefaultSelected,
+    string? BlockingProcess = null);
 
 public sealed record CleanupFile(string Path, ulong Size, DateTime LastWriteUtc);
 
@@ -56,8 +58,34 @@ public sealed class CleanupService
             new CleanupTarget("inet-cache", "Clean.InetCache", "Clean.InetCache.Desc", Path.Combine(local, "Microsoft", "Windows", "INetCache"), day, false, false),
             new CleanupTarget("delivery-opt", "Clean.DeliveryOpt", "Clean.DeliveryOpt.Desc",
                 Path.Combine(windows, "ServiceProfiles", "NetworkService", "AppData", "Local", "Microsoft", "Windows", "DeliveryOptimization", "Cache"), day, true, false),
-        };
+            new CleanupTarget("windows-logs", "Clean.WinLogs", "Clean.WinLogs.Desc", Path.Combine(windows, "Logs"), TimeSpan.FromDays(30), true, false),
+            new CleanupTarget("old-downloads", "Clean.OldDownloads", "Clean.OldDownloads.Desc",
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"), TimeSpan.FromDays(90), false, false),
+        }.Concat(BrowserTargets(local)).ToList();
     }
+
+    /// <summary>Cache folders of every Chrome / Edge / Firefox profile found (caches only: never history, passwords or cookies).</summary>
+    public static IEnumerable<CleanupTarget> BrowserTargets(string local)
+    {
+        foreach (var (id, name, root, sub, process) in new[]
+        {
+            ("chrome", "Clean.ChromeCache", Path.Combine(local, "Google", "Chrome", "User Data"), Path.Combine("Cache", "Cache_Data"), "chrome"),
+            ("edge", "Clean.EdgeCache", Path.Combine(local, "Microsoft", "Edge", "User Data"), Path.Combine("Cache", "Cache_Data"), "msedge"),
+            ("firefox", "Clean.FirefoxCache", Path.Combine(local, "Mozilla", "Firefox", "Profiles"), "cache2", "firefox"),
+        })
+        {
+            if (!Directory.Exists(root)) continue;
+            foreach (var profile in Directory.EnumerateDirectories(root))
+            {
+                var cache = Path.Combine(profile, sub);
+                if (Directory.Exists(cache))
+                    yield return new CleanupTarget($"{id}-{Path.GetFileName(profile)}", name, "Clean.BrowserCache.Desc", cache, TimeSpan.Zero, false, false, process);
+            }
+        }
+    }
+
+    /// <summary>Set by the host: tells whether a program is running (browser caches are skipped while their browser is open).</summary>
+    public static Func<string, bool> IsProcessRunning { get; set; } = _ => false;
 
     public Task<IReadOnlyList<CleanupScanResult>> ScanAsync(IEnumerable<CleanupTarget> targets, IReadOnlyList<string> exclusions,
         CancellationToken ct = default) => Task.Run(() => (IReadOnlyList<CleanupScanResult>)targets.Select(t => ScanTarget(t, exclusions, ct)).ToList(), ct);
@@ -65,6 +93,7 @@ public sealed class CleanupService
     public static CleanupScanResult ScanTarget(CleanupTarget t, IReadOnlyList<string> exclusions, CancellationToken ct = default)
     {
         if (!Directory.Exists(t.Root)) return new CleanupScanResult(t, Array.Empty<CleanupFile>(), true, null);
+        if (t.BlockingProcess is { } proc && IsProcessRunning(proc)) return new CleanupScanResult(t, Array.Empty<CleanupFile>(), false, "close:" + proc);
         var cutoff = DateTime.UtcNow - t.MinAge;
         var files = new List<CleanupFile>();
         var opts = new EnumerationOptions
@@ -137,6 +166,7 @@ public sealed class CleanupService
         }
         catch (Exception) { return "invalid path"; }
         if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return "outside the cleanup folder";
+        if (t.BlockingProcess is { } proc && IsProcessRunning(proc)) return $"{proc} is running";
         if (Analysis.StorageScanner.IsExcluded(full, exclusions)) return "excluded";
         var info = new FileInfo(full);
         if (!info.Exists) return "no longer exists";

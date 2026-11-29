@@ -334,7 +334,8 @@ public sealed class CleanupTargetViewModel : ObservableObject
     public string? DisabledReason => IsEnabled ? null : L("Clean.NeedsAdmin");
     public CleanupScanResult? Result { get; set; }
     public string SizeText => Result is null ? "—" : Size(Result.TotalBytes);
-    public string CountText => Result is null ? "" : Loc.Instance.Format("Clean.Files", Number(Result.Files.Count));
+    public string CountText => Result is null ? "" : Result.Error is { } e && e.StartsWith("close:")
+        ? Loc.Instance.Format("Clean.CloseProgram", e[6..]) : Loc.Instance.Format("Clean.Files", Number(Result.Files.Count));
     public bool IsSelected { get => _selected; set => Set(ref _selected, value && IsEnabled); }
     public void Notify() { OnPropertyChanged(nameof(SizeText)); OnPropertyChanged(nameof(CountText)); }
 }
@@ -352,8 +353,28 @@ public sealed class CleanupPageViewModel : PageViewModel
     private string _exclusionsText = "";
     private Action? _saveSettings;
 
-    public CleanupPageViewModel(CleanupService service, IReadOnlyList<CleanupTarget> targets, Core.Abstractions.IPrivilegeService privileges)
+    private readonly Core.Abstractions.ISystemMaintenance? _maintenance;
+    private readonly Services.IShellService? _shell;
+    private string? _maintenanceStatus;
+    public string? MaintenanceStatus { get => _maintenanceStatus; private set { Set(ref _maintenanceStatus, value); OnPropertyChanged(nameof(HasMaintenanceStatus)); } }
+    public bool HasMaintenanceStatus => !string.IsNullOrEmpty(_maintenanceStatus);
+    public bool CanMaintain => _maintenance is not null && _privileges.IsElevated;
+    /// <summary>Windows' own component-store cleanup (DISM /StartComponentCleanup): superseded Windows Update files.</summary>
+    public AsyncRelayCommand ComponentCleanupCommand { get; }
+
+    public CleanupPageViewModel(CleanupService service, IReadOnlyList<CleanupTarget> targets, Core.Abstractions.IPrivilegeService privileges,
+        Core.Abstractions.ISystemMaintenance? maintenance = null, Services.IShellService? shell = null)
     {
+        _maintenance = maintenance;
+        _shell = shell;
+        ComponentCleanupCommand = new AsyncRelayCommand(async () =>
+        {
+            if (_maintenance is null) return;
+            if (_shell is not null && !_shell.Confirm(L("Clean.WuTitle"), L("Clean.WuConfirm"))) return;
+            MaintenanceStatus = L("Clean.WuRunning");
+            var r = await _maintenance.ComponentCleanupAsync();
+            MaintenanceStatus = Loc.Instance.Format("Clean.WuDone", r);
+        }, ex => MaintenanceStatus = ErrorText(ex));
         _service = service;
         _targets = targets;
         _privileges = privileges;

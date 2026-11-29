@@ -9,6 +9,29 @@
             <TextBlock Text="{ui:Tr FileOps.Subtitle}" Style="{StaticResource Text.Muted}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,12" />
             <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                 <StackPanel>
+                    <TextBlock Text="{ui:Tr FileOps.CopySection}" Style="{StaticResource Text.Section}" />
+                    <TextBlock Text="{ui:Tr FileOps.CopyHint}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Button Style="{StaticResource Button.Outline}" Command="{Binding PickSourceCommand}" Content="{ui:Tr FileOps.Source}" Padding="10,4" MinWidth="140" />
+                        <TextBlock Grid.Column="1" Text="{Binding CopySource}" VerticalAlignment="Center" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Button Style="{StaticResource Button.Outline}" Command="{Binding PickDestCommand}" Content="{ui:Tr FileOps.Destination}" Padding="10,4" MinWidth="140" />
+                        <TextBlock Grid.Column="1" Text="{Binding CopyDest}" VerticalAlignment="Center" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <CheckBox IsChecked="{Binding Move}" Content="{ui:Tr FileOps.MoveOption}" Margin="0,4,0,8" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource Button.Accent}" Command="{Binding CopyCommand}" Content="{ui:Tr FileOps.Start}" Padding="12,6" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource Button.Outline}" Command="{Binding CancelCopyCommand}" Content="{ui:Tr Common.Cancel}" Padding="12,6"
+                                Visibility="{Binding Copying, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding CopyStatus}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                <StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <ComboBox ItemsSource="{Binding Volumes}" SelectedItem="{Binding Volume}" MinWidth="300" AutomationProperties.Name="{ui:Tr Perf.Volume}">
                             <ComboBox.ItemTemplate><DataTemplate DataType="{x:Type vm:VolumeChoice}"><TextBlock Text="{Binding Title}" /></DataTemplate></ComboBox.ItemTemplate>

@@ -13,6 +13,14 @@
             <StackPanel>
                 <TextBlock Text="{Binding Title}" Style="{StaticResource Text.PageTitle}" />
                 <TextBlock Text="{ui:Tr Clean.Subtitle}" Style="{StaticResource Text.Muted}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,14" />
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12" Visibility="{Binding CanMaintain, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{ui:Tr Clean.WuTitle}" Style="{StaticResource Text.Section}" />
+                        <TextBlock Text="{ui:Tr Clean.WuHint}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <Button Style="{StaticResource Button.Outline}" Command="{Binding ComponentCleanupCommand}" Content="{ui:Tr Clean.WuRun}" Padding="12,6" HorizontalAlignment="Left" />
+                        <TextBlock Text="{Binding MaintenanceStatus}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="{Binding HasMaintenanceStatus, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                </Border>
 
                 <Button Style="{StaticResource Button.Accent}" Command="{Binding ScanCommand}" HorizontalAlignment="Left" Margin="0,0,0,12" Padding="16,8">
                     <StackPanel Orientation="Horizontal">

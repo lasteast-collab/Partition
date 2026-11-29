@@ -35,3 +35,10 @@ public sealed class NullFileSystemTools : IFileSystemTools
 {
     public Task<string> CheckAsync(PartitionInfo partition, CancellationToken ct = default) => Task.FromResult("");
 }
+
+/// <summary>Microsoft-supported maintenance tasks (DISM).</summary>
+public interface ISystemMaintenance
+{
+    /// <summary>DISM /Online /Cleanup-Image /StartComponentCleanup: removes superseded Windows Update components. Returns the tool's last lines.</summary>
+    Task<string> ComponentCleanupAsync(CancellationToken ct = default);
+}

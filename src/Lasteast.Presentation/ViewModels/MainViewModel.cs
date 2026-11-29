@@ -67,7 +67,8 @@ public sealed class MainViewModel : ObservableObject
         DiskReader? diskReader = null, Core.Boot.IBootTools? bootTools = null, Core.Boot.IRescueMediaBuilder? rescueBuilder = null,
         string? tableBackupRoot = null, Core.Health.IDiskHealthProvider? healthProvider = null,
         Core.Info.IVirtualDiskManager? virtualDisks = null, Core.Info.ISystemInfoProvider? systemInfo = null, Core.Licensing.LicenseStore? licenses = null,
-        Core.Abstractions.IFileSystemTools? fsTools = null, Core.Optimization.IVolumeOptimizer? optimizer = null)
+        Core.Abstractions.IFileSystemTools? fsTools = null, Core.Optimization.IVolumeOptimizer? optimizer = null,
+        Core.Abstractions.ISystemMaintenance? maintenance = null)
     {
         _ui = SynchronizationContext.Current;
         _provider = provider;
@@ -97,7 +98,7 @@ public sealed class MainViewModel : ObservableObject
             optimizer, shell);
         var fileRemover = remover ?? new Core.Cleanup.PermanentFileRemover();
         AnalyzerPage = new StorageAnalyzerViewModel(shell, fileRemover);
-        CleanupPage = new CleanupPageViewModel(new Core.Cleanup.CleanupService(fileRemover), cleanupTargets ?? Array.Empty<Core.Cleanup.CleanupTarget>(), privileges);
+        CleanupPage = new CleanupPageViewModel(new Core.Cleanup.CleanupService(fileRemover), cleanupTargets ?? Array.Empty<Core.Cleanup.CleanupTarget>(), privileges, maintenance, shell);
         CleanupPage.Attach(settings, () => { try { store.Save(settings); } catch (IOException) { } catch (UnauthorizedAccessException) { } });
         ClonePage = new ClonePageViewModel(Queue, () => SelectedNav = PendingNav);
         ConversionPage = new ConversionPageViewModel(Queue, () => SelectedNav = PendingNav);
@@ -113,7 +114,7 @@ public sealed class MainViewModel : ObservableObject
         License = _licenses.Load();
         void Go(string key) { var n = NavGroups!.SelectMany(g => g.Items).FirstOrDefault(i => i.TitleKey == key); if (n is not null) SelectedNav = n; }
         VirtualDisksPage = new VirtualDisksPageViewModel(virtualDisks, shell, Queue, RefreshAsync, () => SelectedNav = PendingNav);
-        FileOpsPage = new FileOperationsPageViewModel(systemInfo ?? new Core.Info.NullSystemInfoProvider());
+        FileOpsPage = new FileOperationsPageViewModel(systemInfo ?? new Core.Info.NullSystemInfoProvider(), shell, fileRemover);
         TechnicianPage = new TechnicianPageViewModel(systemInfo ?? new Core.Info.NullSystemInfoProvider(), shell, () => HealthPage.Reports, () => Edition);
         AssistantPage = new AssistantPageViewModel(Queue, () => SelectedNav = PendingNav, Go, CreateLlmClient);
         ToolsPage = new ToolsPageViewModel(Go);

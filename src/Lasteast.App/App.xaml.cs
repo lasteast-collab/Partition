@@ -64,7 +64,10 @@ public partial class App : Application
             demo ? null : new Lasteast.Storage.Windows.Info.WindowsSystemInfo(_log),
             new Lasteast.Core.Licensing.LicenseStore(),
             demo ? null : new Lasteast.Storage.Windows.Operations.WindowsFileSystemTools(),
-            demo ? null : new Lasteast.Storage.Windows.Operations.WindowsVolumeOptimizer());
+            demo ? null : new Lasteast.Storage.Windows.Operations.WindowsVolumeOptimizer(),
+            demo ? null : new Lasteast.Storage.Windows.Operations.WindowsSystemMaintenance());
+        // browser caches are skipped while their browser runs
+        Lasteast.Core.Cleanup.CleanupService.IsProcessRunning = name => System.Diagnostics.Process.GetProcessesByName(name).Length > 0;
         var window = new MainWindow(vm, theme);
         vm.RequestShutdown += (_, _) => Shutdown();
         MainWindow = window;

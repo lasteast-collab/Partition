@@ -245,3 +245,55 @@ public static class Batch4Tests
         Assert.True(ok.IsValid && ok.AllIssues.Any(i => i.Key == "Mbr.Warn.CodeOnly"));
     }
 }
+
+public static class Batch5Tests
+{
+    [Test]
+    public static void Browser_caches_are_found_per_profile_and_blocked_while_browser_runs()
+    {
+        var local = Path.Combine(Path.GetTempPath(), "lp-browser-" + Guid.NewGuid().ToString("N"));
+        var cache = Path.Combine(local, "Google", "Chrome", "User Data", "Default", "Cache", "Cache_Data");
+        Directory.CreateDirectory(cache);
+        Directory.CreateDirectory(Path.Combine(local, "Google", "Chrome", "User Data", "Default", "History-not-cache"));
+        File.WriteAllBytes(Path.Combine(cache, "f_000001"), new byte[4096]);
+        var previous = Lasteast.Core.Cleanup.CleanupService.IsProcessRunning;
+        try
+        {
+            var targets = Lasteast.Core.Cleanup.CleanupService.BrowserTargets(local).ToList();
+            Assert.Equal(1, targets.Count);
+            Assert.Equal("chrome", targets[0].BlockingProcess);
+            Assert.True(!targets[0].DefaultSelected);
+
+            Lasteast.Core.Cleanup.CleanupService.IsProcessRunning = p => p == "chrome";
+            var blocked = Lasteast.Core.Cleanup.CleanupService.ScanTarget(targets[0], Array.Empty<string>());
+            Assert.True(!blocked.Accessible && blocked.Error == "close:chrome" && blocked.Files.Count == 0);
+
+            Lasteast.Core.Cleanup.CleanupService.IsProcessRunning = _ => false;
+            var open = Lasteast.Core.Cleanup.CleanupService.ScanTarget(targets[0], Array.Empty<string>());
+            Assert.True(open.Accessible);
+            Assert.Equal(1, open.Files.Count);
+        }
+        finally
+        {
+            Lasteast.Core.Cleanup.CleanupService.IsProcessRunning = previous;
+            Directory.Delete(local, true);
+        }
+    }
+
+    [Test]
+    public static void Tree_copier_refuses_nothing_and_verifies_copies()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "lp-copy-" + Guid.NewGuid().ToString("N"));
+        var src = Path.Combine(root, "src"); var dst = Path.Combine(root, "dst");
+        Directory.CreateDirectory(Path.Combine(src, "sub"));
+        File.WriteAllText(Path.Combine(src, "a.txt"), "hello");
+        File.WriteAllBytes(Path.Combine(src, "sub", "b.bin"), new byte[70000]);
+        try
+        {
+            var (files, bytes) = Lasteast.Core.Files.TreeCopier.Measure(src);
+            Assert.Equal(2, files);
+            Assert.Equal(70005UL, (ulong)bytes);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}

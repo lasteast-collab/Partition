@@ -168,10 +168,67 @@ public sealed class FileOperationsPageViewModel : PageViewModel
     private VolumeChoice? _volume;
     private string? _summary;
 
-    public FileOperationsPageViewModel(ISystemInfoProvider info)
+    private readonly IShellService? _shell;
+    private readonly Core.Cleanup.IFileRemover? _remover;
+    private string? _copySource, _copyDest, _copyStatus;
+    private bool _move, _copying;
+    private CancellationTokenSource? _copyCts;
+
+    public FileOperationsPageViewModel(ISystemInfoProvider info, IShellService? shell = null, Core.Cleanup.IFileRemover? remover = null)
     {
         _info = info;
+        _shell = shell;
+        _remover = remover;
         AnalyzeCommand = new AsyncRelayCommand(AnalyzeAsync, ex => Summary = ex.Message);
+        PickSourceCommand = new RelayCommand(() => { if (_shell?.PickFolder() is { } f) CopySource = f; });
+        PickDestCommand = new RelayCommand(() => { if (_shell?.PickFolder() is { } f) CopyDest = f; });
+        CopyCommand = new AsyncRelayCommand(CopyAsync, ex => { CopyStatus = ErrorText(ex); Copying = false; });
+        CancelCopyCommand = new RelayCommand(() => _copyCts?.Cancel());
+    }
+
+    public string? CopySource { get => _copySource; set => Set(ref _copySource, value); }
+    public string? CopyDest { get => _copyDest; set => Set(ref _copyDest, value); }
+    /// <summary>Move: originals go to the Recycle Bin only after every copy was verified.</summary>
+    public bool Move { get => _move; set => Set(ref _move, value); }
+    public bool Copying { get => _copying; private set => Set(ref _copying, value); }
+    public string? CopyStatus { get => _copyStatus; private set => Set(ref _copyStatus, value); }
+    public RelayCommand PickSourceCommand { get; }
+    public RelayCommand PickDestCommand { get; }
+    public AsyncRelayCommand CopyCommand { get; }
+    public RelayCommand CancelCopyCommand { get; }
+
+    private async Task CopyAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_copySource) || string.IsNullOrWhiteSpace(_copyDest) || !Directory.Exists(_copySource)) { CopyStatus = L("FileOps.PickBoth"); return; }
+        var src = Path.GetFullPath(_copySource);
+        var target = Path.Combine(Path.GetFullPath(_copyDest), new DirectoryInfo(src).Name);
+        if (target.StartsWith(src.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) || string.Equals(target, src, StringComparison.OrdinalIgnoreCase))
+        { CopyStatus = L("FileOps.Inside"); return; }
+        var (files, bytes) = await Task.Run(() => Core.Files.TreeCopier.Measure(src));
+        try
+        {
+            var free = new DriveInfo(Path.GetPathRoot(target)!).AvailableFreeSpace;
+            if ((ulong)free < (ulong)bytes) { CopyStatus = Loc.Instance.Format("Editor.StagingSpace", Size((ulong)bytes), Size((ulong)free)); return; }
+        }
+        catch (Exception) { }
+        if (_shell is not null && !_shell.Confirm(L("FileOps.CopyTitle"),
+                Loc.Instance.Format(_move ? "FileOps.ConfirmMove" : "FileOps.ConfirmCopy", Number(files), Size((ulong)bytes), src, target))) return;
+        Copying = true;
+        _copyCts = new CancellationTokenSource();
+        var progress = new Progress<Core.Files.TreeCopyProgress>(p => CopyStatus = Loc.Instance.Format("FileOps.Copying", Percent(p.TotalBytes == 0 ? 1 : (double)p.Bytes / p.TotalBytes), p.Current));
+        var rep = await Task.Run(() => Core.Files.TreeCopier.Copy(src, target, progress, _copyCts.Token));
+        int removed = 0;
+        if (_move && rep.Ok && _remover is not null)
+        {
+            // only now that every copy reads back identically do the originals go — to the Recycle Bin
+            foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories).ToList())
+                try { _remover.Remove(f, Core.Cleanup.RemovalMode.RecycleBin); removed++; } catch (Exception) { }
+        }
+        CopyStatus = rep.Ok
+            ? Loc.Instance.Format(_move ? "FileOps.MoveDone" : "FileOps.CopyDone", Number(rep.Files), Size((ulong)rep.Bytes), target, Number(removed))
+            : Loc.Instance.Format("FileOps.CopyErrors", rep.Errors.Count, string.Join("; ", rep.Errors.Take(3).Select(e => e.Path + ": " + e.Error)));
+        Copying = false;
+        _shell?.OpenFolder(target);
     }
 
     public override string TitleKey => "Nav.FileOperations";
