@@ -42,3 +42,10 @@ public interface ISystemMaintenance
     /// <summary>DISM /Online /Cleanup-Image /StartComponentCleanup: removes superseded Windows Update components. Returns the tool's last lines.</summary>
     Task<string> ComponentCleanupAsync(CancellationToken ct = default);
 }
+
+/// <summary>Start-with-Windows registration for the current user.</summary>
+public interface IStartupRegistration
+{
+    bool IsEnabled { get; }
+    void Set(bool enabled);
+}

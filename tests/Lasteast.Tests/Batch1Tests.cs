@@ -7,6 +7,7 @@ using Lasteast.Core.PartitionTables;
 using Lasteast.Core.RawDisk;
 using Lasteast.Core.Recovery;
 using Lasteast.Core.Wipe;
+using Lasteast.Presentation.ViewModels;
 
 namespace Lasteast.Tests;
 
@@ -295,5 +296,158 @@ public static class Batch5Tests
             Assert.Equal(70005UL, (ulong)bytes);
         }
         finally { Directory.Delete(root, true); }
+    }
+}
+
+public static class Batch6Tests
+{
+    private const ulong MiB = 1024 * 1024, GiB = 1024 * MiB;
+
+    private static StorageInventory WithBlank(params int[] numbers)
+    {
+        var inv = Fixtures.Real();
+        var disks = inv.Disks.ToList();
+        foreach (var n in numbers)
+            disks.Add(new DiskInfo { Number = n, DevicePath = "x", Model = "Blank " + n, SizeBytes = 2000 * GiB, Style = PartitionStyle.Raw, Bus = BusKind.FileBackedVirtual, Partitions = new List<PartitionInfo>() });
+        return inv with { Disks = disks };
+    }
+
+    [Test]
+    public static void Every_operation_type_survives_a_workflow_round_trip()
+    {
+        var ops = new DiskOperation[]
+        {
+            new CreatePartitionOp(1, MiB, 10 * GiB, "NTFS", "Data", 'E'), new DeletePartitionOp(1, MiB), new FormatPartitionOp(1, MiB, "exFAT", null),
+            new ResizePartitionOp(1, MiB, 5 * GiB), new SetLabelOp(1, MiB, "x"), new SetDriveLetterOp(1, MiB, null), new ConvertStyleOp(1, PartitionStyle.Gpt),
+            new MovePartitionOp(1, MiB, 2 * MiB, GiB), new CloneDiskOp(5, 0, Lasteast.Core.RawDisk.CloneMode.UsedSpace, true, true, new ulong[] { MiB }, 7),
+            new PrepareBootOp(5), new RecoverPartitionOp(1, MiB, GiB, "NTFS", true), new RepairBootSectorOp(1, MiB, "NTFS"),
+            new RestoreTableOp(1, @"C:\b", 4 * GiB, "S", "M", PartitionStyle.Mbr, new List<(ulong, ulong)> { (MiB, GiB) }, DateTimeOffset.UnixEpoch),
+            new RepairBootOp(0), new InitializeDiskOp(5, PartitionStyle.Gpt), new SetActiveOp(1, MiB), new SetHiddenOp(1, MiB, true),
+            new SetTypeOp(1, MiB, Guid.NewGuid(), null), new WipeOp(1, MiB, WipeMethod.Zeros, true, GiB), new SanitizeDiskOp(1),
+            new RepairFileSystemOp(1, MiB), new ConvertFileSystemOp(1, MiB, "NTFS"), new ConvertDiskTypeOp(1, false), new RepairMbrOp(1, null),
+            new ConvertPartitionKindOp(1, MiB, true), new CopyPartitionOp(5, MiB, 1, MiB, GiB), new CopyFilesOp(5, MiB, 1, MiB, @"C:\s", 5),
+            new ReformatKeepingFilesOp(1, MiB, "NTFS", 4096, @"C:\s", 9),
+        };
+        var json = Workflows.Save("test", ops, Fixtures.Real());
+        var (file, loaded) = Workflows.Load(json);
+        Assert.Equal("test", file.Name);
+        Assert.Equal(ops.Length, loaded.Count);
+        for (var i = 0; i < ops.Length; i++)
+        {
+            Assert.Equal(ops[i].GetType(), loaded[i].GetType());
+            // records compare by value; list members by sequence
+            Assert.Equal(JsonSerializerRoundTrip(ops[i]), JsonSerializerRoundTrip(loaded[i]));
+        }
+        var restore = (RestoreTableOp)loaded.Single(o => o is RestoreTableOp);
+        Assert.Equal(GiB, restore.Partitions[0].Size);
+    }
+
+    private static string JsonSerializerRoundTrip(DiskOperation op) =>
+        System.Text.Json.JsonSerializer.Serialize(op, op.GetType(), new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
+
+    [Test]
+    public static void Workflow_refuses_unknown_types_and_detects_other_disks()
+    {
+        Assert.Throws<FormatException>(() => Workflows.Load("{\"Version\":1,\"Name\":\"x\",\"Created\":\"2026-01-01T00:00:00Z\",\"Disks\":[],\"Steps\":[{\"Type\":\"System.IO.File\",\"Data\":{}}]}"));
+        Assert.Throws<FormatException>(() => Workflows.Load("{\"Version\":99,\"Name\":\"x\",\"Steps\":[]}"));
+        Assert.Throws<FormatException>(() => Workflows.Load("not json"));
+
+        var inv = WithBlank(5);
+        var json = Workflows.Save("w", new DiskOperation[] { new InitializeDiskOp(5, PartitionStyle.Gpt) }, inv);
+        var (file, ops) = Workflows.Load(json);
+        Assert.Equal(0, Workflows.Mismatches(file, inv).Count);
+        var other = inv with { Disks = inv.Disks.Select(d => d.Number == 5 ? d with { Model = "Other" } : d).ToList() };
+        Assert.True(Workflows.Mismatches(file, other).Single() is { Number: 5, Missing: false });
+        var gone = inv with { Disks = inv.Disks.Where(d => d.Number != 5).ToList() };
+        Assert.True(Workflows.Mismatches(file, gone).Single().Missing);
+
+        var q = new OperationQueue();
+        q.Rebase(inv);
+        Assert.True(q.TryAddAll(ops).All(i => !i.IsError));
+        Assert.Equal(1, q.Count);
+    }
+
+    [Test]
+    public static void Clone_page_queues_one_clone_per_extra_target()
+    {
+        var inv = WithBlank(5, 6, 7);
+        var q = new OperationQueue();
+        q.Rebase(inv);
+        var vm = new ClonePageViewModel(q, () => { });
+        vm.Refresh(new AppState(inv, Array.Empty<DiskViewModel>(), new Lasteast.Core.Settings.AppSettings()));
+        vm.Source = vm.Disks.First(d => d.Number == 0);
+        vm.Destination = vm.Disks.First(d => d.Number == 5);
+        Assert.True(vm.ExtraTargets.All(t => t.Disk.Number is not (0 or 5)));
+        foreach (var t in vm.ExtraTargets.Where(t => t.Disk.Number is 6 or 7)) t.IsSelected = true;
+        var ops = vm.BuildOperations();
+        Assert.Equal(3, ops.Count);
+        Assert.True(ops.Select(o => o.DiskNumber).SequenceEqual(new[] { 5, 6, 7 }) && ops.All(o => o.SourceDiskNumber == 0));
+        vm.AddCommand.Execute(null);
+        Assert.Equal(3, q.Count);
+    }
+
+    [Test]
+    public static void Pdf_report_is_a_valid_document_with_embedded_font()
+    {
+        var font = Lasteast.Core.Reports.TechnicianReport.LoadPdfFont();
+        var bytes = Lasteast.Core.Reports.TechnicianReport.Pdf(new Lasteast.Core.Reports.ReportInput { Inventory = Fixtures.Real(), Notes = "Notes ünïcode" }, font);
+        var text = System.Text.Encoding.Latin1.GetString(bytes);
+        Assert.True(text.StartsWith("%PDF-1.4") && text.TrimEnd().EndsWith("%%EOF"));
+        Assert.True(text.Contains("/FontFile2") && text.Contains("/ToUnicode") && text.Contains("/Type /Page "));
+        var xref = long.Parse(text[(text.LastIndexOf("startxref", StringComparison.Ordinal) + 10)..].Split('\n')[0]);
+        Assert.True(text.Substring((int)xref, 4) == "xref");
+        if (Environment.GetEnvironmentVariable("LASTEAST_PDF_OUT") is { } outDir)
+        {
+            var before = Lasteast.Core.Localization.Loc.Instance.Language.Code;
+            foreach (var lang in new[] { "en", "he", "ar", "ru" })
+            {
+                Lasteast.Core.Localization.Loc.Instance.SetLanguage(lang);
+                File.WriteAllBytes(Path.Combine(outDir, $"r-{lang}.pdf"), Lasteast.Core.Reports.TechnicianReport.Pdf(
+                    new Lasteast.Core.Reports.ReportInput { Inventory = Lasteast.Presentation.Sample.SampleInventoryProvider.Create(), Notes = "Customer drive check", Technician = "Dana" }, font));
+            }
+            Lasteast.Core.Localization.Loc.Instance.SetLanguage(before);
+        }
+    }
+
+    [Test]
+    public static void Rtl_text_is_shaped_and_reordered()
+    {
+        // Arabic "سلام": seen initial, lam-alef final ligature, then an isolated meem (alef never joins forward)
+        var shaped = Lasteast.Core.Reports.RtlText.Shape("\u0633\u0644\u0627\u0645");
+        Assert.Equal("\uFEB3\uFEFC\uFEE1", shaped);
+        Assert.Equal("\uFEE1\uFEFC\uFEB3", Lasteast.Core.Reports.RtlText.Visual("\u0633\u0644\u0627\u0645", true));
+        // Hebrew word with a number keeps the number left-to-right
+        Assert.Equal("12 \u05D1\u05D0", Lasteast.Core.Reports.RtlText.Visual("\u05D0\u05D1 12", true));
+        Assert.Equal("Disk 1", Lasteast.Core.Reports.RtlText.Visual("Disk 1", false));
+    }
+
+    [Test]
+    public static void Update_tags_compare_by_version()
+    {
+        Assert.Equal(new Version(0, 9, 2), Lasteast.Core.Updates.UpdateChecker.ParseTag("v0.9.2-preview.3"));
+        Assert.Equal(new Version(1, 0, 0), Lasteast.Core.Updates.UpdateChecker.ParseTag("1.0"));
+        Assert.Equal(null, Lasteast.Core.Updates.UpdateChecker.ParseTag("nightly"));
+        var json = "{\"tag_name\":\"v1.2.0\",\"html_url\":\"https://evil.example/x\",\"draft\":false,\"body\":\"notes\"}";
+        var info = Lasteast.Core.Updates.UpdateChecker.Parse(json, new Version(1, 1, 5, 0))!;
+        Assert.True(info.IsNewer);
+        Assert.True(info.PageUrl.StartsWith("https://github.com/lasteast-collab/Partition/")); // never a foreign link
+        Assert.True(!Lasteast.Core.Updates.UpdateChecker.Parse(json, new Version(1, 2, 0))!.IsNewer);
+    }
+
+    [Test]
+    public static void Log_prune_removes_only_old_daily_logs()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lp-logs-" + Guid.NewGuid().ToString("N"));
+        var log = new Lasteast.Core.Logging.FileLog(dir);
+        File.WriteAllText(Path.Combine(dir, "lasteast-2026-01-01.log"), "old");
+        File.WriteAllText(Path.Combine(dir, "lasteast-2026-03-30.log"), "new");
+        File.WriteAllText(Path.Combine(dir, "other.txt"), "keep");
+        try
+        {
+            Assert.Equal(1, log.Prune(30, new DateTime(2026, 4, 1)));
+            Assert.True(!File.Exists(Path.Combine(dir, "lasteast-2026-01-01.log")) && File.Exists(Path.Combine(dir, "lasteast-2026-03-30.log")) && File.Exists(Path.Combine(dir, "other.txt")));
+            Assert.Equal(0, log.Prune(0));
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }

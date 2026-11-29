@@ -21,6 +21,8 @@ public interface IShellService
     /// <summary>Save dialog; <paramref name="filter"/> uses the Windows "Name|*.ext" syntax.</summary>
     string? PickSaveFile(string defaultName, string filter) => null;
     string? PickOpenFile(string filter) => null;
+    /// <summary>Opens an https page in the default browser.</summary>
+    void OpenUrl(string url) { }
 }
 
 public sealed class NullThemeService : IThemeService

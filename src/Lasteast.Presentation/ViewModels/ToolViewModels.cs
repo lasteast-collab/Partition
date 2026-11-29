@@ -295,6 +295,7 @@ public sealed class TechnicianPageViewModel : PageViewModel
         ExportHtmlCommand = new RelayCommand(() => Export("html"));
         ExportCsvCommand = new RelayCommand(() => Export("csv"));
         ExportJsonCommand = new RelayCommand(() => Export("json"));
+        ExportPdfCommand = new RelayCommand(() => Export("pdf"));
     }
 
     public override string TitleKey => "Nav.Technician";
@@ -304,6 +305,7 @@ public sealed class TechnicianPageViewModel : PageViewModel
     public RelayCommand ExportHtmlCommand { get; }
     public RelayCommand ExportCsvCommand { get; }
     public RelayCommand ExportJsonCommand { get; }
+    public RelayCommand ExportPdfCommand { get; }
     public bool BrandingAllowed => Licenses.AllowsReportBranding(_edition());
     public string BrandingNote => BrandingAllowed ? "" : L("Tech.BrandingNote");
     public string? Technician { get => _settings.TechnicianName; set { _settings.TechnicianName = value; OnPropertyChanged(); } }
@@ -336,8 +338,18 @@ public sealed class TechnicianPageViewModel : PageViewModel
         {
             Inventory = _inv, Health = _health(), BitLocker = _bitlocker, Spaces = _spaces, MaskSerials = _settings.MaskSerialNumbers,
             Technician = BrandingAllowed ? _settings.TechnicianName : null, Customer = BrandingAllowed ? _customer : null, Notes = _notes,
+            ComputerName = _settings.ReportIncludeComputerName ? Environment.MachineName : "—",
         };
-        File.WriteAllText(path, kind switch { "html" => TechnicianReport.Html(input), "csv" => TechnicianReport.Csv(input), _ => TechnicianReport.Json(input) });
+        try
+        {
+            if (kind == "pdf") File.WriteAllBytes(path, TechnicianReport.Pdf(input));
+            else File.WriteAllText(path, kind switch { "html" => TechnicianReport.Html(input), "csv" => TechnicianReport.Csv(input), _ => TechnicianReport.Json(input) });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+        {
+            Status = ErrorText(ex);
+            return;
+        }
         Status = Loc.Instance.Format("Tech.Saved", path);
         _shell.RevealFile(path);
     }

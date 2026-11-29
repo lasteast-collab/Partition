@@ -37,6 +37,9 @@
                     <Image Source="/Assets/logo-mark.png" Width="84" Height="84" />
                     <TextBlock Text="{ui:Tr Pending.Empty}" Style="{StaticResource Text.Section}" HorizontalAlignment="Center" Margin="0,10,0,2" />
                     <TextBlock Text="{ui:Tr Pending.EmptyHint}" Style="{StaticResource Text.Muted}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+                    <Button Style="{StaticResource Button.Outline}" Command="{Binding LoadWorkflowCommand}" Content="{ui:Tr Workflow.Load}" HorizontalAlignment="Center" Padding="12,6" Margin="0,12,0,0" />
+                    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
+                               Visibility="{Binding HasStatus, Converter={StaticResource BoolToVis}}" />
                 </StackPanel>
             </Border>
 
@@ -52,11 +55,13 @@
                                         <TextBlock Text="{ui:Tr Pending.Undo}" />
                                     </StackPanel>
                                 </Button>
+                                <Button Style="{StaticResource Button.Outline}" Command="{Binding SaveWorkflowCommand}" Content="{ui:Tr Workflow.Save}" Margin="0,0,8,0" />
+                                <Button Style="{StaticResource Button.Outline}" Command="{Binding LoadWorkflowCommand}" Content="{ui:Tr Workflow.Load}" Margin="0,0,8,0" />
                                 <Button Style="{StaticResource Button.Outline}" Command="{Binding ClearCommand}" Content="{ui:Tr Pending.Clear}" />
                             </StackPanel>
                             <TextBlock Text="{ui:Tr Pending.Operations}" Style="{StaticResource Text.Section}" VerticalAlignment="Center" Margin="0" />
                         </DockPanel>
-                        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource Sev.Critical}" Margin="0,0,0,6"
+                        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,0,0,6"
                                    Visibility="{Binding HasStatus, Converter={StaticResource BoolToVis}}" />
                         <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
                             <ItemsControl.ItemTemplate>

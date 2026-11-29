@@ -79,7 +79,7 @@ public sealed class MainViewModel : ObservableObject
 
         Queue = new OperationQueue();
         Dashboard = new DashboardViewModel(Queue, new EditorServices(shell, fsTools));
-        PendingPage = new PendingPageViewModel(Queue, engine, privileges, RefreshAsync);
+        PendingPage = new PendingPageViewModel(Queue, engine, privileges, RefreshAsync) { Shell = shell };
         DisksPage = new DisksPageViewModel();
         PartitionsPage = new PartitionsPageViewModel();
         SettingsPage = new SettingsPageViewModel(settings, store, theme, shell, logDirectory, Relocalize);
@@ -290,6 +290,9 @@ public sealed class MainViewModel : ObservableObject
         }, ct);
     }
 
+    /// <summary>Raised with the text of alerts that were not shown before (when notifications are on): the host shows a Windows notification.</summary>
+    public event Action<IReadOnlyList<string>>? NewAlerts;
+
     /// <summary>One monitor pass; also used by tests.</summary>
     public async Task CheckOnceAsync()
     {
@@ -302,6 +305,9 @@ public sealed class MainViewModel : ObservableObject
         var alerts = Core.Health.MonitorRules.Evaluate(inv, health, AppSettings).Where(a => !_dismissed.Contains(a.Id)).ToList();
         void Apply(object? _)
         {
+            var fresh = alerts.Where(a => !_alertIds.Contains(a.Id)).ToList();
+            if (fresh.Count > 0 && AppSettings.NotificationsEnabled)
+                NewAlerts?.Invoke(fresh.Select(a => Loc.Instance.Format(a.Key, a.Args.Select(x => x is ulong u ? (object)Size(u) : x).ToArray())).ToList());
             _alertIds = alerts.Select(a => a.Id).ToHashSet();
             Alerts.Clear();
             foreach (var a in alerts)

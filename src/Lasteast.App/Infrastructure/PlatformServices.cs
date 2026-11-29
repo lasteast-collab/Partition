@@ -75,6 +75,12 @@ public sealed class ThemeService : IThemeService
 
 public sealed class ShellService : IShellService
 {
+    public void OpenUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return;
+        try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true }); } catch (Exception) { }
+    }
+
     public void OpenFolder(string path)
     {
         try

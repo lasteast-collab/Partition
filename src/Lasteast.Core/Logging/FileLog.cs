@@ -18,6 +18,26 @@ public sealed class FileLog : IAppLog
 
     public string CurrentFile => Path.Combine(_directory, $"lasteast-{DateTime.Now:yyyy-MM-dd}.log");
 
+    /// <summary>Deletes daily log files older than <paramref name="days"/> (0 = keep all). Returns how many were removed.</summary>
+    public int Prune(int days, DateTime? now = null)
+    {
+        if (days <= 0) return 0;
+        var limit = (now ?? DateTime.Now).Date.AddDays(-days);
+        var removed = 0;
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(_directory, "lasteast-*.log"))
+            {
+                var name = Path.GetFileNameWithoutExtension(f)["lasteast-".Length..];
+                if (DateTime.TryParseExact(name, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day) && day < limit)
+                    try { File.Delete(f); removed++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return removed;
+    }
+
     public void Info(string message) => Write("INFO ", message);
     public void Warn(string message) => Write("WARN ", message);
     public void Error(string message, Exception? ex = null) => Write("ERROR", ex is null ? message : $"{message}{Environment.NewLine}{ex}");

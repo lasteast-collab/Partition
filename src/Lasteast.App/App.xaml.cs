@@ -33,6 +33,7 @@ public partial class App : Application
         var store = new JsonSettingsStore(JsonSettingsStore.DefaultPath);
         var settings = store.Load();
         Loc.Instance.SetLanguage(settings.Language);
+        _log.Prune(settings.LogRetentionDays);
 
         var theme = new ThemeService();
         theme.Apply(settings.Theme, settings.AccentColor);
@@ -68,10 +69,48 @@ public partial class App : Application
             demo ? null : new Lasteast.Storage.Windows.Operations.WindowsSystemMaintenance());
         // browser caches are skipped while their browser runs
         Lasteast.Core.Cleanup.CleanupService.IsProcessRunning = name => System.Diagnostics.Process.GetProcessesByName(name).Length > 0;
+        if (Environment.ProcessPath is { } exe && !demo)
+            vm.SettingsPage.Startup = new Lasteast.Storage.Windows.Operations.WindowsStartupRegistration(exe);
         var window = new MainWindow(vm, theme);
         vm.RequestShutdown += (_, _) => Shutdown();
         MainWindow = window;
+        if (e.Args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase))) window.WindowState = WindowState.Minimized;
         window.Show();
+        vm.NewAlerts += texts => ShowNotification(texts);
+        if (settings.CheckForUpdates && !demo)
+            _ = vm.SettingsPage.CheckUpdatesAsync(quietWhenCurrent: true).ContinueWith(t => _log.Warn("Update check failed: " + t.Exception?.GetBaseException().Message),
+                TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    private System.Windows.Forms.NotifyIcon? _tray;
+
+    /// <summary>A Windows notification for new monitor alerts; clicking it brings the window forward.</summary>
+    private void ShowNotification(IReadOnlyList<string> texts)
+    {
+        try
+        {
+            if (_tray is null)
+            {
+                _tray = new System.Windows.Forms.NotifyIcon
+                {
+                    Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!),
+                    Text = "Lasteast Partition",
+                    Visible = true,
+                };
+                void Bring(object? s, EventArgs a)
+                {
+                    if (MainWindow is null) return;
+                    if (MainWindow.WindowState == WindowState.Minimized) MainWindow.WindowState = WindowState.Normal;
+                    MainWindow.Activate();
+                }
+                _tray.BalloonTipClicked += Bring;
+                _tray.DoubleClick += Bring;
+                Exit += (_, _) => { _tray.Visible = false; _tray.Dispose(); };
+            }
+            var body = string.Join(Environment.NewLine, texts.Take(3)) + (texts.Count > 3 ? Environment.NewLine + "…" : "");
+            _tray.ShowBalloonTip(8000, "Lasteast Partition", body.Length > 250 ? body[..250] + "…" : body, System.Windows.Forms.ToolTipIcon.Warning);
+        }
+        catch (Exception ex) { _log?.Warn("Notification failed: " + ex.Message); }
     }
 
     private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)

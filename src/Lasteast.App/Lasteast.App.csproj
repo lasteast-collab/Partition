@@ -3,6 +3,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- only for the notification-area icon (Windows notifications for monitor alerts) -->
+    <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>Lasteast.App</RootNamespace>
     <AssemblyName>LasteastPartition</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
@@ -13,6 +15,10 @@
     <!-- Allows `dotnet build` of this project from non-Windows CI for compile checks. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Lasteast.Core\Lasteast.Core.csproj" />
     <ProjectReference Include="..\Lasteast.Storage.Windows\Lasteast.Storage.Windows.csproj" />

@@ -13,6 +13,17 @@ public sealed record DiskChoice(int Number, string Title)
     public override string ToString() => Title;
 }
 
+/// <summary>An additional clone destination (technicians cloning one master disk to several disks in sequence).</summary>
+public sealed class CloneTargetChoice : ObservableObject
+{
+    private bool _isSelected;
+    private readonly Action _changed;
+    public CloneTargetChoice(DiskChoice disk, Action changed) { Disk = disk; _changed = changed; }
+    public DiskChoice Disk { get; }
+    public string Title => Disk.Title;
+    public bool IsSelected { get => _isSelected; set { if (Set(ref _isSelected, value)) _changed(); } }
+}
+
 public sealed class PartitionChoice : ObservableObject
 {
     private bool _isSelected = true;
@@ -53,7 +64,7 @@ public sealed class ClonePageViewModel : PageViewModel
     {
         _queue = queue;
         _openPending = openPending;
-        AddCommand = new RelayCommand(Add, () => BuildOperation() is { } op && _queue.Preview(op).All(i => !i.IsError));
+        AddCommand = new RelayCommand(Add, () => BuildOperations() is { Count: > 0 } ops && (ops.Count > 1 ? _queue.PreviewAll(ops) : _queue.Preview(ops[0])).All(i => !i.IsError));
         SwapCommand = new RelayCommand(() => (Source, Destination) = (Destination, Source), () => _source is not null || _dest is not null);
     }
 
@@ -62,6 +73,9 @@ public sealed class ClonePageViewModel : PageViewModel
     public ObservableCollection<DiskChoice> Disks { get; } = new();
     public ObservableCollection<PartitionChoice> Partitions { get; } = new();
     public ObservableCollection<IssueViewModel> Issues { get; } = new();
+    /// <summary>Other disks the same source is cloned to afterwards, one after another.</summary>
+    public ObservableCollection<CloneTargetChoice> ExtraTargets { get; } = new();
+    public bool HasExtraTargets => ExtraTargets.Count > 0;
     public RelayCommand AddCommand { get; }
     public RelayCommand SwapCommand { get; }
 
@@ -108,6 +122,15 @@ public sealed class ClonePageViewModel : PageViewModel
         return selected.Aggregate(0UL, (sum, p) => sum + (_usedSpace && p.Volume?.UsedBytes is { } u && string.Equals(p.Volume.FileSystem, "NTFS", StringComparison.OrdinalIgnoreCase) ? u : p.SizeBytes));
     }
 
+    /// <summary>One clone per destination: the main one first, then every extra target in list order.</summary>
+    public IReadOnlyList<CloneDiskOp> BuildOperations()
+    {
+        var first = BuildOperation();
+        if (first is null) return Array.Empty<CloneDiskOp>();
+        return new[] { first }.Concat(ExtraTargets.Where(t => t.IsSelected && t.Disk.Number != first.DiskNumber && t.Disk.Number != first.SourceDiskNumber)
+            .Select(t => first with { DiskNumber = t.Disk.Number })).ToList();
+    }
+
     public CloneDiskOp? BuildOperation()
     {
         if (_source is null || _dest is null) return null;
@@ -117,13 +140,21 @@ public sealed class ClonePageViewModel : PageViewModel
         return new CloneDiskOp(_dest.Number, _source.Number, _usedSpace ? CloneMode.UsedSpace : CloneMode.SectorBySector, _newIds, _verify, only, EstimateBytes());
     }
 
+    private bool _rebuilding;
     private void Revalidate()
     {
+        if (!_rebuilding && ExtraTargets.Any(t => t.Disk.Number == _source?.Number || t.Disk.Number == _dest?.Number)
+            || !_rebuilding && ExtraTargets.Count != Disks.Count(x => x.Number != _source?.Number && x.Number != _dest?.Number))
+        {
+            _rebuilding = true;
+            try { RebuildTargets(); } finally { _rebuilding = false; }
+        }
         Issues.Clear();
         AddedText = null;
         var op = BuildOperation();
+        var all = BuildOperations();
         if (op is not null)
-            foreach (var i in _queue.Preview(op)) Issues.Add(new IssueViewModel(OperationText.Issue(i), i.IsError));
+            foreach (var i in all.Count > 1 ? _queue.PreviewAll(all) : _queue.Preview(op)) Issues.Add(new IssueViewModel(OperationText.Issue(i), i.IsError));
         else if (_source is not null && _dest is not null)
             Issues.Add(new IssueViewModel(L("Clone.Error.Nothing"), true));
         if (op is not null && Issues.All(i => !i.IsError)) Issues.Insert(0, new IssueViewModel(L("Clone.Compatible"), false));
@@ -135,17 +166,26 @@ public sealed class ClonePageViewModel : PageViewModel
 
     private void Add()
     {
-        var op = BuildOperation();
-        if (op is null) return;
-        var result = _queue.TryAdd(op);
+        var ops = BuildOperations();
+        if (ops.Count == 0) return;
+        var result = ops.Count > 1 ? _queue.TryAddAll(ops) : _queue.TryAdd(ops[0]);
         if (result.Any(i => i.IsError))
         {
             Issues.Clear();
             foreach (var i in result) Issues.Add(new IssueViewModel(OperationText.Issue(i), i.IsError));
             return;
         }
-        AddedText = L("Editor.Added");
+        AddedText = ops.Count > 1 ? Loc.Instance.Format("Clone.AddedMany", ops.Count) : L("Editor.Added");
         _openPending();
+    }
+
+    private void RebuildTargets()
+    {
+        var keep = ExtraTargets.Where(t => t.IsSelected).Select(t => t.Disk.Number).ToHashSet();
+        ExtraTargets.Clear();
+        foreach (var d in Disks.Where(d => d.Number != _source?.Number && d.Number != _dest?.Number))
+            ExtraTargets.Add(new CloneTargetChoice(d, Revalidate) { IsSelected = keep.Contains(d.Number) });
+        OnPropertyChanged(nameof(HasExtraTargets));
     }
 
     public override void Refresh(AppState state)

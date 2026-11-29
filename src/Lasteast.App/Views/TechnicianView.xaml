@@ -29,6 +29,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                         <Button Style="{StaticResource Button.Accent}" Command="{Binding ExportHtmlCommand}" Content="HTML…" Padding="12,6" Margin="0,0,6,0" />
                         <Button Style="{StaticResource Button.Outline}" Command="{Binding ExportCsvCommand}" Content="CSV…" Padding="12,6" Margin="0,0,6,0" />
+                        <Button Style="{StaticResource Button.Outline}" Command="{Binding ExportPdfCommand}" Content="PDF…" Padding="12,6" Margin="0,0,6,0" />
                         <Button Style="{StaticResource Button.Outline}" Command="{Binding ExportJsonCommand}" Content="JSON…" Padding="12,6" />
                     </StackPanel>
                     <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="{Binding HasStatus, Converter={StaticResource BoolToVis}}" />

@@ -22,7 +22,7 @@ using Lasteast.Storage.Windows.Operations;
 //   lasteast account-help [--lang xx]
 //   lasteast rescue                                          interactive menu (Lasteast Rescue Boot)
 //   lasteast op <disk> <kind> key=value... [--apply --confirm APPLY] [--allow-physical]   dry-run by default
-//   lasteast report --html|--csv|--json <file> [--show-serials]
+//   lasteast report --html|--pdf|--csv|--json <file> [--show-serials]
 //   lasteast vdisk create <file> <size> [--fixed] | attach <file> | detach <file>
 // Exit codes: 0 ok, 1 error, 2 usage, 3 unsupported OS.
 
@@ -87,7 +87,7 @@ internal static class Cli
         Console.WriteLine("  op <disk> <kind> key=value... [--apply --confirm APPLY] [--allow-physical]");
         Console.WriteLine("        kinds: " + string.Join(", ", Lasteast.Core.Operations.OperationParser.Kinds) + "  (dry-run unless --apply)");
         Console.WriteLine("        e.g. op 2 create offset=1MiB size=20GB fs=NTFS label=Data letter=G");
-        Console.WriteLine("  report --html|--csv|--json <file> [--show-serials]   technician report");
+        Console.WriteLine("  report --html|--pdf|--csv|--json <file> [--show-serials]   technician report");
         Console.WriteLine("  vdisk create <file.vhdx> <size> [--fixed] | attach <file> | detach <file>");
         Console.WriteLine("'op' applies changes only with --apply --confirm APPLY, through the same checks, backup and verification as the app.");
     }
@@ -334,9 +334,9 @@ internal static class Cli
 
     private static async Task<int> Report(string[] args)
     {
-        string? fmt = args.Contains("--html") ? "--html" : args.Contains("--csv") ? "--csv" : args.Contains("--json") ? "--json" : null;
+        string? fmt = args.Contains("--html") ? "--html" : args.Contains("--pdf") ? "--pdf" : args.Contains("--csv") ? "--csv" : args.Contains("--json") ? "--json" : null;
         var file = fmt is null ? null : Opt(args, fmt);
-        if (file is null) throw new ArgumentException("usage: report --html|--csv|--json <file>");
+        if (file is null) throw new ArgumentException("usage: report --html|--pdf|--csv|--json <file>");
         var inv = await Inv();
         var health = new Dictionary<int, Lasteast.Core.Health.DiskHealthReport>();
         var hp = new Lasteast.Storage.Windows.Health.WindowsHealthProvider();
@@ -346,7 +346,8 @@ internal static class Cli
         {
             Inventory = inv, Health = health, BitLocker = await info.BitLockerAsync(), Spaces = await info.StorageSpacesAsync(), MaskSerials = !args.Contains("--show-serials"),
         };
-        File.WriteAllText(file, fmt switch
+        if (fmt == "--pdf") File.WriteAllBytes(file, Lasteast.Core.Reports.TechnicianReport.Pdf(input));
+        else File.WriteAllText(file, fmt switch
         {
             "--html" => Lasteast.Core.Reports.TechnicianReport.Html(input),
             "--csv" => Lasteast.Core.Reports.TechnicianReport.Csv(input),

@@ -331,6 +331,11 @@ public sealed record ThemeOption(ThemeMode Mode, string NameKey)
     public override string ToString() => Name;
 }
 
+public sealed record RetentionOption(int Days, string Text)
+{
+    public override string ToString() => Text;
+}
+
 public sealed class SettingsPageViewModel : PageViewModel
 {
     private readonly JsonSettingsStore _store;
@@ -496,6 +501,71 @@ public sealed class SettingsPageViewModel : PageViewModel
 
     /// <summary>Raised when monitoring settings change, so the monitor restarts with them.</summary>
     public event Action? MonitorChanged;
+
+    // ---- startup, notifications, logs, privacy, updates
+    /// <summary>Start-with-Windows registration (null in demo / non-Windows hosts).</summary>
+    public Core.Abstractions.IStartupRegistration? Startup { get; set; }
+    public bool CanStartWithWindows => Startup is not null;
+    public bool StartWithWindows
+    {
+        get => Startup?.IsEnabled ?? Settings.StartWithWindows;
+        set
+        {
+            try { Startup?.Set(value); Settings.StartWithWindows = value; Save(); UpdateStatus = null; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { UpdateStatus = ErrorText(ex); }
+            OnPropertyChanged();
+        }
+    }
+
+    public bool NotificationsEnabled
+    {
+        get => Settings.NotificationsEnabled;
+        set { if (Settings.NotificationsEnabled == value) return; Settings.NotificationsEnabled = value; Save(); OnPropertyChanged(); }
+    }
+
+    public IReadOnlyList<RetentionOption> LogRetentionOptions => new[] { 7, 30, 90, 365, 0 }
+        .Select(d => new RetentionOption(d, d == 0 ? L("Settings.KeepForever") : Loc.Instance.Format("Settings.Days", d))).ToList();
+    public RetentionOption? SelectedLogRetention
+    {
+        get => LogRetentionOptions.FirstOrDefault(o => o.Days == Settings.LogRetentionDays) ?? LogRetentionOptions[1];
+        set { if (value is null || Settings.LogRetentionDays == value.Days) return; Settings.LogRetentionDays = value.Days; Save(); OnPropertyChanged(); }
+    }
+
+    public bool ReportIncludeComputerName
+    {
+        get => Settings.ReportIncludeComputerName;
+        set { if (Settings.ReportIncludeComputerName == value) return; Settings.ReportIncludeComputerName = value; Save(); OnPropertyChanged(); }
+    }
+
+    public bool CheckForUpdates
+    {
+        get => Settings.CheckForUpdates;
+        set { if (Settings.CheckForUpdates == value) return; Settings.CheckForUpdates = value; Save(); OnPropertyChanged(); }
+    }
+
+    private string? _updateStatus;
+    private string? _updateUrl;
+    public string? UpdateStatus { get => _updateStatus; private set { Set(ref _updateStatus, value); OnPropertyChanged(nameof(HasUpdateStatus)); } }
+    public bool HasUpdateStatus => !string.IsNullOrEmpty(_updateStatus);
+    public bool HasUpdateLink => _updateUrl is not null;
+    private AsyncRelayCommand? _checkUpdates;
+    public AsyncRelayCommand CheckUpdatesCommand => _checkUpdates ??= new AsyncRelayCommand(() => CheckUpdatesAsync(), ex => UpdateStatus = ErrorText(ex));
+    private RelayCommand? _openRelease;
+    public RelayCommand OpenReleaseCommand => _openRelease ??= new RelayCommand(() => { if (_updateUrl is { } u) _shell.OpenUrl(u); }, () => _updateUrl is not null);
+
+    /// <summary>Asks GitHub for the latest release (only when the user clicks, or at startup when they opted in).</summary>
+    public async Task CheckUpdatesAsync(bool quietWhenCurrent = false)
+    {
+        UpdateStatus = L("Update.Checking");
+        var current = typeof(SettingsPageViewModel).Assembly.GetName().Version ?? new Version(0, 1, 0);
+        var info = await Core.Updates.UpdateChecker.CheckAsync(current);
+        _updateUrl = info is { IsNewer: true } ? info.PageUrl : null;
+        OnPropertyChanged(nameof(HasUpdateLink));
+        OpenReleaseCommand.RaiseCanExecuteChanged();
+        UpdateStatus = info is null ? L("Update.None")
+            : info.IsNewer ? Loc.Instance.Format("Update.Available", info.Tag, Version)
+            : quietWhenCurrent ? null : Loc.Instance.Format("Update.Current", Version);
+    }
 
     public string BackupFolder => Loc.Instance.Format("Settings.BackupFolder",
         Core.AppPaths.Backups);

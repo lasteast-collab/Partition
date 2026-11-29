@@ -134,4 +134,73 @@ public static class TechnicianReport
         sb.Append($"<p class=\"muted\">{E(L["Tech.Footer"])}</p></body></html>");
         return sb.ToString();
     }
+
+    /// <summary>Fonts tried for PDF reports, in order: they cover Latin, Cyrillic, Hebrew and Arabic.</summary>
+    public static IEnumerable<string> PdfFontCandidates()
+    {
+        var win = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        if (win.Length > 0) { yield return Path.Combine(win, "arial.ttf"); yield return Path.Combine(win, "segoeui.ttf"); yield return Path.Combine(win, "tahoma.ttf"); }
+        yield return "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+    }
+
+    public static TrueTypeFont LoadPdfFont()
+    {
+        foreach (var f in PdfFontCandidates())
+            if (File.Exists(f))
+                try { return new TrueTypeFont(File.ReadAllBytes(f)); } catch (FormatException) { }
+        throw new FileNotFoundException("No TrueType font for the PDF report was found (Arial, Segoe UI or Tahoma).");
+    }
+
+    /// <summary>The technician report as a PDF (same content as the HTML report).</summary>
+    public static byte[] Pdf(ReportInput r, TrueTypeFont? font = null)
+    {
+        var L = Localization.Loc.Instance;
+        var c = L.Language.Culture;
+        string Sz(ulong? b) => b is { } x ? ByteSize.Format(x, c) : "—";
+        var pdf = new PdfWriter(font ?? LoadPdfFont(), L.Language.IsRightToLeft);
+        pdf.Paragraph($"Lasteast Partition — {L["Tech.ReportTitle"]}", 16, (0.05, 0.2, 0.45));
+        var meta = $"{r.ComputerName} · {r.Created.ToString("g", c)} · {r.Inventory.Firmware}";
+        if (r.Technician is { Length: > 0 }) meta += $" · {L["Tech.Technician"]}: {r.Technician}";
+        if (r.Customer is { Length: > 0 }) meta += $" · {L["Tech.Customer"]}: {r.Customer}";
+        pdf.Paragraph(meta, 9, (0.36, 0.4, 0.46));
+        if (r.Notes is { Length: > 0 }) { pdf.Space(4); pdf.Paragraph(r.Notes, 10); }
+        var widths = new[] { 0.05, 0.12, 0.12, 0.13, 0.06, 0.15, 0.09, 0.12, 0.16 };
+        foreach (var d in r.Inventory.Disks)
+        {
+            r.Health.TryGetValue(d.Number, out var h);
+            var title = $"{L["Common.Disk"]} {d.Number}: {d.Model} · {Sz(d.SizeBytes)} · {d.Style} · {d.Media} · {d.Bus}";
+            if (h is not null) title += $" · {L["Health.Verdict." + h.Verdict]}";
+            pdf.Heading(title, 12);
+            var line = $"{L["Prop.Serial"]}: {Mask(d.SerialNumber, r.MaskSerials) ?? "—"}";
+            if (h?.Temperature is { } t) line += $" · {t} °C";
+            if (h?.PowerOnHours is { } ph) line += $" · {ph} h";
+            if (h?.WearPercent is { } w) line += $" · {L["Health.M.Wear"]} {w} %";
+            pdf.Paragraph(line, 9, (0.36, 0.4, 0.46));
+            if (h is not null)
+                foreach (var f in h.Findings)
+                    pdf.Paragraph("• " + L.Format(f.Key, f.Args), 9, f.Level.ToString() switch
+                    {
+                        "Critical" => (0.73, 0.11, 0.11), "Warning" => (0.76, 0.25, 0.05), _ => (0.1, 0.14, 0.19),
+                    }, 8);
+            pdf.Space(3);
+            pdf.Row(new[] { "#", L["Prop.Offset"], L["Col.Capacity"], L["Prop.Type"], L["Editor.Letter"], L["Prop.Label"], L["Prop.FileSystem"], L["Stat.Free"], "BitLocker" }, widths, header: true);
+            foreach (var p in d.Partitions)
+            {
+                var bl = r.BitLocker.FirstOrDefault(b => p.Volume is { } v && string.Equals(b.VolumeGuidPath.TrimEnd('\\'), v.VolumeGuidPath.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+                pdf.Row(new[] { p.PartitionNumber.ToString(c), Sz(p.OffsetBytes), Sz(p.SizeBytes), p.Role.ToString(), p.Volume?.DriveLetter?.ToString() ?? "",
+                    p.Volume?.Label ?? "", p.Volume?.FileSystem ?? "", Sz(p.Volume?.FreeBytes), bl is null ? "" : $"{bl.Protection} / {bl.Conversion}" }, widths);
+            }
+        }
+        if (r.Spaces is { } sp && (sp.Pools.Count > 0 || sp.Spaces.Count > 0))
+        {
+            pdf.Heading("Storage Spaces", 12);
+            var w3 = new[] { 0.4, 0.3, 0.3 };
+            pdf.Row(new[] { L["An.Col.Name"], L["Col.Capacity"], L["Health.M.WindowsStatus"] }, w3, header: true);
+            foreach (var p in sp.Pools) pdf.Row(new[] { p.Name ?? "", $"{Sz(p.Allocated)} / {Sz(p.Size)}", p.Health ?? "" }, w3);
+            foreach (var v in sp.Spaces) pdf.Row(new[] { $"{v.Name} ({v.Resiliency})", Sz(v.Size), $"{v.Health} · {v.Operational}" }, w3);
+        }
+        pdf.Space(10);
+        pdf.Paragraph(L["Tech.Footer"], 8, (0.36, 0.4, 0.46));
+        return pdf.Build($"Lasteast Partition — {r.ComputerName}");
+    }
 }

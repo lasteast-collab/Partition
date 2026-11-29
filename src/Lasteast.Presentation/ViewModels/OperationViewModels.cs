@@ -369,7 +369,9 @@ public sealed class PendingPageViewModel : PageViewModel
         UndoCommand = new RelayCommand(() => _queue.UndoLast(), () => _queue.Count > 0 && !_running);
         ClearCommand = new RelayCommand(() => _queue.Clear(), () => _queue.Count > 0 && !_running);
         DismissReportCommand = new RelayCommand(() => Report = null);
-        _queue.Changed += (_, _) => Rebuild();
+        SaveWorkflowCommand = new RelayCommand(SaveWorkflow, () => _queue.Count > 0 && !_running && Shell is not null);
+        LoadWorkflowCommand = new RelayCommand(LoadWorkflow, () => !_running && Shell is not null);
+        _queue.Changed += (_, _) => { Rebuild(); SaveWorkflowCommand.RaiseCanExecuteChanged(); };
     }
 
     public override string TitleKey => "Nav.Pending";
@@ -381,6 +383,45 @@ public sealed class PendingPageViewModel : PageViewModel
     public RelayCommand UndoCommand { get; }
     public RelayCommand ClearCommand { get; }
     public RelayCommand DismissReportCommand { get; }
+    public RelayCommand SaveWorkflowCommand { get; }
+    public RelayCommand LoadWorkflowCommand { get; }
+    /// <summary>File pickers for saved workflows (set by the host).</summary>
+    public Services.IShellService? Shell { get; set; }
+
+    private const string WorkflowFilter = "Lasteast workflow|*" + Workflows.Extension;
+
+    private void SaveWorkflow()
+    {
+        var path = Shell?.PickSaveFile("Lasteast-workflow" + Workflows.Extension, WorkflowFilter);
+        if (path is null) return;
+        try
+        {
+            File.WriteAllText(path, Workflows.Save(Path.GetFileNameWithoutExtension(path), _queue.Items, _queue.BaseInventory));
+            Status = Loc.Instance.Format("Workflow.Saved", path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status = ErrorText(ex); }
+    }
+
+    private void LoadWorkflow()
+    {
+        var path = Shell?.PickOpenFile(WorkflowFilter);
+        if (path is null) return;
+        WorkflowFile file;
+        IReadOnlyList<DiskOperation> ops;
+        try { (file, ops) = Workflows.Load(File.ReadAllText(path)); }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException) { Status = Loc.Instance.Format("Workflow.Invalid", ex.Message); return; }
+        if (_queue.BaseInventory is not { } inv) { Status = L("Op.Error.NoInventory"); return; }
+        var mismatches = Workflows.Mismatches(file, inv);
+        if (mismatches.Count > 0)
+        {
+            var list = string.Join("\n", mismatches.Select(m => Loc.Instance.Format(m.Missing ? "Workflow.DiskMissing" : "Workflow.DiskDifferent", m.Number, m.PlannedModel ?? "?", Size(m.PlannedSize))));
+            if (Shell!.Confirm(L("Workflow.Title"), Loc.Instance.Format("Workflow.MismatchConfirm", list)) != true) return;
+        }
+        var issues = _queue.TryAddAll(ops);
+        Status = issues.Any(i => i.IsError)
+            ? Loc.Instance.Format("Workflow.Rejected", string.Join("; ", issues.Where(i => i.IsError).Select(OperationText.Issue).Distinct()))
+            : Loc.Instance.Format("Workflow.Loaded", ops.Count, file.Name);
+    }
 
     private string? _moveStatus;
     /// <summary>Why a reorder was refused (the new order would not validate).</summary>

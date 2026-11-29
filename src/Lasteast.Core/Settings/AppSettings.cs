@@ -39,6 +39,17 @@ public sealed class AppSettings
     /// <summary>The first-run welcome has been dismissed.</summary>
     public bool WelcomeShown { get; set; }
 
+    /// <summary>Start Lasteast Partition when the user signs in to Windows (current user only).</summary>
+    public bool StartWithWindows { get; set; }
+    /// <summary>Show Windows notifications for monitor alerts (low space, health, temperature).</summary>
+    public bool NotificationsEnabled { get; set; } = true;
+    /// <summary>Daily log files older than this are deleted at startup (0 = keep forever).</summary>
+    public int LogRetentionDays { get; set; } = 30;
+    /// <summary>Privacy: off by default. When on, the app asks GitHub for the latest release at startup; nothing else is sent.</summary>
+    public bool CheckForUpdates { get; set; }
+    /// <summary>Privacy: print the computer name on reports.</summary>
+    public bool ReportIncludeComputerName { get; set; } = true;
+
     /// <summary>Technician details printed on reports (Technician edition).</summary>
     public string? TechnicianName { get; set; }
 }
