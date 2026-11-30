@@ -680,6 +680,7 @@
   "LostP.Scan": "Rechercher des partitions perdues",
   "LostP.SeeUnreadable": "Les partitions présentes dans la table mais illisibles ne font pas partie de cette analyse ; vérifiez-les ci-dessus.",
   "LostP.Subtitle": "Retrouvez les partitions supprimées ou perdues après un dommage de la table de partitions. L’analyse ne fait que lire ; la restauration réécrit seulement l’entrée de la table.",
+  "Map.DragHint": "Faites glisser pour redimensionner — la nouvelle taille s’ouvre dans l’éditeur pour vérification",
   "Mbr.Error.Backup": "La sauvegarde est inutilisable : {0}",
   "Mbr.Error.Bootsect": "bootsect.exe a signalé une erreur : {0}",
   "Mbr.Error.NoBootsect": "bootsect.exe introuvable (fourni avec Windows PE / l’ADK). Utilisez une sauvegarde Lasteast ou Rescue Boot.",

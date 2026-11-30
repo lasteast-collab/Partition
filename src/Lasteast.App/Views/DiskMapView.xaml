@@ -50,6 +50,16 @@
                                 <TextBlock x:Name="PendingTag" Text="{ui:Tr Seg.Pending}" FontSize="10" FontWeight="SemiBold"
                                            Foreground="{DynamicResource Brush.Brand.Orange}" Visibility="Collapsed" />
                             </StackPanel>
+                            <!-- live size while an edge is dragged -->
+                            <Border Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,2" Padding="5,1" CornerRadius="4"
+                                    Background="{DynamicResource Brush.Accent}" Visibility="{Binding IsDragging, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding DragText}" Foreground="{DynamicResource Brush.TextOnAccent}" FontSize="11" FontWeight="SemiBold" />
+                            </Border>
+                            <!-- right edge: drag to resize (opens the resize editor with the new size) -->
+                            <Thumb Grid.RowSpan="3" HorizontalAlignment="Right" Width="8" Cursor="SizeWE" Opacity="0.0001"
+                                   Visibility="{Binding CanDragResize, Converter={StaticResource BoolToVis}}"
+                                   ToolTip="{ui:Tr Map.DragHint}"
+                                   DragStarted="Edge_DragStarted" DragDelta="Edge_DragDelta" DragCompleted="Edge_DragCompleted" />
                             <!-- used-space bar -->
                             <Grid Grid.Row="2" Background="{DynamicResource Brush.Track}"
                                   Visibility="{Binding IsUnallocated, Converter={StaticResource InvBoolToVis}}">

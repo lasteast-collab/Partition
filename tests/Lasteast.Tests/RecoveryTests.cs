@@ -239,6 +239,29 @@ public static class CarvingTests
             Assert.True(got.Contains(e), $"missing {e.Ext} at {e.Offset}; got [{string.Join(", ", got.Select(g => $"{g.Ext}@{g.Offset}:{g.Hash[..8]}"))}]");
         Assert.Equal(expected.Count, got.Count);
     }
+
+    [Test]
+    public static void Fragmented_jpegs_are_reassembled_with_restart_markers_or_returned_partial()
+    {
+        var expected = File.ReadAllLines(Path.Combine(DiskImage.Fixtures, "carvefrag-checksums.txt"))
+            .Select(l => l.Split(' ')).ToDictionary(p => long.Parse(p[0]), p => (Kind: p[1], Hash: p[2].ToUpperInvariant()));
+        using var img = new DiskImage(1);
+        img.Put(0, DiskImage.Fixture("carvefrag1.img.gz"));
+        using var dev = img.Open();
+        var reader = new CarvingRecoveryReader(dev);
+        var files = reader.Scan(false, null, CancellationToken.None);
+        foreach (var (offset, exp) in expected)
+        {
+            var f = files.SingleOrDefault(x => Convert.ToInt64(x.Name.Split('-')[2].Split('.')[0], 16) == offset);
+            Assert.True(f is not null, $"no file found at {offset}; got {string.Join(", ", files.Select(x => x.Name))}");
+            using var ms = new MemoryStream();
+            reader.Extract(f!, ms, CancellationToken.None);
+            Assert.Equal(exp.Hash, Convert.ToHexString(SHA256.HashData(ms.ToArray())), exp.Kind);
+            if (exp.Kind == "whole") Assert.True(f!.Recoverability == Recoverability.Good && f.Note!.Contains("reassembled"));
+            else Assert.True(f!.Recoverability == Recoverability.Poor && f.Note!.Contains("first part"));
+            Assert.Equal(ms.Length, f!.Size);
+        }
+    }
 }
 
 public static class ExfatRecoveryTests

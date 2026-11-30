@@ -680,6 +680,7 @@
   "LostP.Scan": "Buscar particiones perdidas",
   "LostP.SeeUnreadable": "Las particiones que están en la tabla pero son ilegibles no forman parte de este análisis; compruébalas arriba.",
   "LostP.Subtitle": "Encuentra particiones eliminadas o perdidas por una tabla de particiones dañada. El análisis solo lee; restaurar solo vuelve a escribir la entrada de la tabla.",
+  "Map.DragHint": "Arrastra para cambiar el tamaño: el nuevo tamaño se abre en el editor para revisarlo",
   "Mbr.Error.Backup": "No se pudo usar la copia: {0}",
   "Mbr.Error.Bootsect": "bootsect.exe informó un error: {0}",
   "Mbr.Error.NoBootsect": "No se encontró bootsect.exe (viene con Windows PE / el ADK). Usa una copia de Lasteast o Rescue Boot.",

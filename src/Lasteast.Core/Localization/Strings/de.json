@@ -680,6 +680,7 @@
   "LostP.Scan": "Nach verlorenen Partitionen suchen",
   "LostP.SeeUnreadable": "Partitionen, die in der Tabelle stehen, aber unlesbar sind, gehören nicht zu diesem Scan; oben prüfen.",
   "LostP.Subtitle": "Gelöschte oder durch eine beschädigte Partitionstabelle verlorene Partitionen finden. Der Scan liest nur; Wiederherstellen schreibt nur den Tabelleneintrag zurück.",
+  "Map.DragHint": "Ziehen zum Ändern der Größe – die neue Größe öffnet sich zur Prüfung im Editor",
   "Mbr.Error.Backup": "Die Sicherung ist nicht verwendbar: {0}",
   "Mbr.Error.Bootsect": "bootsect.exe meldete einen Fehler: {0}",
   "Mbr.Error.NoBootsect": "bootsect.exe nicht gefunden (Teil von Windows PE / ADK). Lasteast-Sicherung oder Rescue Boot verwenden.",

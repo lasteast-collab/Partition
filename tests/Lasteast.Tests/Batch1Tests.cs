@@ -775,3 +775,29 @@ public static class Batch8Tests
         Assert.True(sim.AllIssues.Any(i => i.Key == "Raid.Warn.Member"));
     }
 }
+
+public static class Batch9Tests
+{
+    [Test]
+    public static void Dragging_an_edge_snaps_clamps_and_opens_the_resize_editor()
+    {
+        var inv = Fixtures.Real();
+        var dvm = new DiskViewModel(Fixtures.Disk(inv, 1), false);
+        var seg = dvm.Segments.First(s => s.Partition?.Volume?.DriveLetter == 'D');
+        Assert.True(seg.CanDragResize);
+        const ulong MiB = 1024 * 1024;
+        var bigger = seg.SnapDrag(10.3 * 1024 * MiB);
+        Assert.True(bigger % MiB == 0 && bigger > seg.Partition!.SizeBytes);
+        Assert.Equal(seg.MaxResizeBytes, seg.SnapDrag(1e18));
+        Assert.Equal(seg.MinResizeBytes / MiB * MiB, seg.SnapDrag(-1e18));
+
+        var q = new OperationQueue();
+        q.Rebase(inv);
+        var page = new DashboardViewModel(q);
+        page.ResizeSegmentCommand.Execute(new SegmentResize(seg, bigger));
+        Assert.True(page.Editor is { Mode: EditorMode.Resize });
+        Assert.Equal((bigger / (1024.0 * MiB)).ToString("0.##", System.Globalization.CultureInfo.CurrentCulture), page.Editor!.SizeText);
+        var critical = new DiskViewModel(Fixtures.Disk(inv, 0), false).Segments.First(s => s.Partition?.Role == PartitionRole.EfiSystem);
+        Assert.True(!critical.CanDragResize);
+    }
+}

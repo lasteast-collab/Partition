@@ -3,11 +3,11 @@
 Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built yet · 🚫 will not be built (see note)
 
 > **How this is verified.** Every push is built and tested on GitHub Actions (`windows-latest`): the full solution
-> including the WPF app, 176 unit tests, and 36 integration tests that run the real engine as administrator against
+> including the WPF app, 178 unit tests, and 37 integration tests that run the real engine as administrator against
 > freshly created VHDX virtual disks and read the results back through Windows (partition editing, conversions, move,
 > clone, merge, copy, wipe, FAT32→NTFS, reformat keeping files, primary↔logical, MBR boot-code repair, boot-sector repair,
 > undelete of files deleted by Windows, table restore, bcdboot onto an ESP, offline registry edit, virtual-disk tools,
-> rescue-USB writing, NVMe health, unbuffered benchmark, surface test), then builds the installer, installs it silently,
+> rescue-USB writing, exFAT move, NVMe health, unbuffered benchmark, surface test), then builds the installer, installs it silently,
 > runs the CLI and uninstalls. Nothing in CI touches a physical disk. Rows marked 🟡 say what CI cannot exercise.
 
 ## By specification module
@@ -18,7 +18,7 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 | 2 Professional UI (dashboard, sidebar, maps, themes, RTL, DPI) | ✅ | Dark/Light/system, 6 accents, high-contrast themes follow Windows, window fits small screens |
 | 3 Smart Fix | ✅ | Space, layout, alignment, unreadable/RAW volumes (cause-specific advice), unallocated space, MBR > 2 TB, TRIM, dynamic disks, EFI/Recovery, temp files, Recycle Bin, hibernation, disk health / temperature / wear (reported values only), dirty bit, BitLocker, fragmentation / retrim, old downloads, large files. Fixes go through the pending queue |
 | 4 Partition management | ✅ | Create, delete, format, resize/extend/shrink, move, label, letter, merge (verified copy → delete → extend), split, copy partition, hide/unhide, set active, type ID, cluster size (reformat keeping files), wipe, check/repair file system, initialize, primary↔logical |
-| 5 Interactive editor | 🟡 | Inline editor with live validation, size slider and typed sizes; dragging partition edges on the map itself is not built |
+| 5 Interactive editor | ✅ | Drag a partition's right edge on the map (snaps to MiB, kept within the shrink/extend limits, live size shown); the size opens in the editor for review. Keyboard: typed size or slider |
 | 6 Layout simulator | ✅ | Every change simulated before it is queued and again before it runs |
 | 7 Storage analyzer | ✅ | Treemap drill-down, largest/old/recent/empty, types, duplicates (SHA-256), Recycle Bin removal with re-checks |
 | 8 Smart partition assistant | ✅ | Multilingual intents → simulator-checked plans; never applies anything |
@@ -28,7 +28,7 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 | 11 Clone compatibility check | ✅ | Same simulator as the engine |
 | 12 Windows OS migration | 🟡 | Fit check, preparation, replace-disk or keep-both (bcdboot + the copy's own C:). Every part runs in CI; a full migration of a running Windows has not (the runner's system disk is not ours) |
 | 13 Partition & file recovery | ✅ | Lost partitions (quick/deep, backup boot sectors), NTFS/FAT32/exFAT undelete, LZNT1, damaged boot sector / MFT read through backups, carving (JPEG, PNG, GIF, PDF, Office/ZIP, MP4/MOV/HEIC), disk images, file preview, found-file list export, recovery report next to the recovered files |
-| 13 Fragmented carving | ⏳ | Fragmented files are cut short or skipped, never reported as complete |
+| 13 Fragmented carving | 🟡 | JPEGs split in two pieces are rebuilt when they use restart markers; without them the first piece is returned and marked "only the first part". Other formats: fragmented files are skipped, never reported as complete |
 | 13 EFS-encrypted files | 🚫 | Listed, not extracted: unreadable without the owner's keys |
 | 14 / 39 Rescue Boot media | 🟡 | Standard / Advanced / Full / Custom Windows PE from the user's own ADK; ISO, or a USB drive (one active FAT32 partition ≤ 32,000 MiB, UEFI + legacy BIOS, Microsoft-signed so Secure Boot stays on) written through the engine and verified file by file against a SHA-256 manifest. USB writing runs in CI on a VHDX; building from the ADK and booting WinPE are not run in CI (no ADK on the runner) |
 | 39 §2 Rescue interface | ✅ | Console menu (WinPE has no desktop UI): the 12 items of the spec plus media verification; every change through the same engine, typed APPLY plus disk-number confirmation for physical disks |
@@ -52,7 +52,7 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 | 29 Backup & recovery protection | ✅ | Partition table backed up and verified before every write; restore from backups |
 | 30 Command line | ✅ | inventory, scan-lost, undelete, undelete-image, bootsector, backup, bcd, account-help, rescue, op (create … clone, wipe, check, convert-fs, active; dry-run unless `--apply --confirm APPLY`), report (HTML/PDF/CSV/JSON), vdisk |
 | 31 AI assistant | ✅ | Optional, off by default, plans only, every step re-checked; never invents SMART data |
-| 32 Languages | ✅ | EN, HE, AR, FR, ES, DE, RU — 1,417 keys each, placeholder-checked, full RTL (PDF reports too) |
+| 32 Languages | ✅ | EN, HE, AR, FR, ES, DE, RU — 1,418 keys each, placeholder-checked, full RTL (PDF reports too) |
 | 33 Settings | ✅ | Language, theme, accent, safety (physical disks), monitoring interval and thresholds, notifications, start with Windows, log retention, report privacy, update check (off by default) |
 | 34 Licensing | ✅ | Free / Pro / Technician; safety, repair and recovery never gated |
 | 35 Technical requirements | ✅ | .NET 8, WPF, MVVM, Windows 10/11 x64, PerMonitorV2 |
@@ -71,9 +71,8 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 
 ## Not built yet (⏳)
 
-- Dragging partition edges on the disk map (sizes are typed or set with the slider).
-- Reassembling fragmented files in carving.
-- Moving exFAT / ReFS partitions (refused).
+- Reassembling fragmented files other than two-piece JPEGs.
+- Moving ReFS partitions (refused: its position records are not documented well enough to patch safely). exFAT moves are supported.
 - Migration when other partitions sit between the system partitions (refused with an explanation).
 - Code signing (needs a certificate; SmartScreen may warn until then).
 - Monitoring while the app is closed (needs a service).

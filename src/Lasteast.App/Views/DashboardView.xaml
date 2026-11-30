@@ -127,7 +127,8 @@
                                         </StackPanel>
                                     </Grid>
 
-                                    <views:DiskMapView SelectCommand="{Binding DataContext.SelectSegmentCommand, RelativeSource={RelativeSource AncestorType=views:DashboardView}}" />
+                                    <views:DiskMapView SelectCommand="{Binding DataContext.SelectSegmentCommand, RelativeSource={RelativeSource AncestorType=views:DashboardView}}"
+                                                      ResizeCommand="{Binding DataContext.ResizeSegmentCommand, RelativeSource={RelativeSource AncestorType=views:DashboardView}}" />
 
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                         <TextBlock Text="{ui:Tr Prop.Used}" Style="{StaticResource Text.Muted}" />

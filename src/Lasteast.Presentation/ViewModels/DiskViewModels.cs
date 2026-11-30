@@ -61,6 +61,25 @@ public sealed class SegmentViewModel : ObservableObject
     public bool IsCritical => Partition?.IsCritical ?? false;
     public bool IsPending => Partition?.IsPending ?? false;
 
+    // ---- drag the right edge to resize (Module 5); the result goes into the normal editor for validation
+    public ulong MinResizeBytes => Partition is { } p ? Core.Operations.LayoutSimulator.MinShrinkSize(p) : 0;
+    public ulong MaxResizeBytes => Partition is { } p ? Core.Operations.LayoutSimulator.MaxExtendSize(Disk.Disk, p) : 0;
+    public bool CanDragResize => Partition is { IsPending: false, IsCritical: false, Role: not PartitionRole.MbrExtended }
+                                 && !Disk.Disk.IsDynamic && MaxResizeBytes > MinResizeBytes;
+
+    /// <summary>New size for a drag: the start size plus the dragged bytes, snapped to MiB and kept within the limits.</summary>
+    public ulong SnapDrag(double deltaBytes)
+    {
+        var start = (double)(Partition?.SizeBytes ?? 0);
+        var want = Math.Clamp(start + deltaBytes, MinResizeBytes, MaxResizeBytes);
+        return (ulong)want / Core.Operations.LayoutSimulator.MiB * Core.Operations.LayoutSimulator.MiB;
+    }
+
+    private string? _dragText;
+    /// <summary>Live size shown while dragging.</summary>
+    public string? DragText { get => _dragText; set { Set(ref _dragText, value); OnPropertyChanged(nameof(IsDragging)); } }
+    public bool IsDragging => _dragText is not null;
+
     public bool IsSelected
     {
         get => _isSelected;

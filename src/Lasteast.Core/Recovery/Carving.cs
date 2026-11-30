@@ -4,7 +4,14 @@ using Lasteast.Core.RawDisk;
 
 namespace Lasteast.Core.Recovery;
 
-public sealed record CarvedFile(long Offset, long Length, string Kind, string Extension);
+public sealed record CarvedFile(long Offset, long Length, string Kind, string Extension)
+{
+    /// <summary>Pieces on the device when the file was found fragmented (null: one contiguous piece).</summary>
+    public IReadOnlyList<(long Offset, long Length)>? Fragments { get; init; }
+    /// <summary>Only the beginning was found; an end-of-image marker is appended so viewers open it.</summary>
+    public bool Partial { get; init; }
+    public byte[]? Tail { get; init; }
+}
 
 /// <summary>
 /// File carving: finds files by their content when the file system that described them is gone (formatted, overwritten
@@ -53,7 +60,20 @@ public static class Carver
                     long? size;
                     try { size = f.Measure(dev, start); }
                     catch (IOException) { size = null; }
-                    if (size is not > 0) continue;
+                    if (size is not > 0)
+                    {
+                        // a JPEG whose header is fine but whose data runs into foreign clusters: try to reassemble it
+                        if (f.Kind != "JPEG") continue;
+                        CarvedFile? frag;
+                        try { frag = JpegFragments(dev, start); }
+                        catch (IOException) { frag = null; }
+                        if (frag is null) continue;
+                        found.Add(frag);
+                        long fragEnd = (start + frag.Fragments![0].Length + ss - 1) / ss * ss;
+                        if (fragEnd >= pos + len) { next = fragEnd; o = len; }
+                        else o = (int)(fragEnd - pos) - ss;
+                        break;
+                    }
                     var ext = f.Kind == "ZIP" ? ZipFlavor(dev, start, size.Value) : f.Kind == "MP4" ? Mp4Flavor(dev, start) : f.Ext;
                     found.Add(new CarvedFile(start, size.Value, f.Kind, ext));
                     // continue after the file (files do not overlap); re-read from there
@@ -143,6 +163,101 @@ public static class Carver
                 }
                 p++;
             }
+        }
+        return null;
+    }
+
+    public const int Cluster = 4096;
+
+    /// <summary>
+    /// Fragmented JPEG (bifragment gap carving). The entropy data is followed until it stops making sense (a marker that
+    /// cannot appear there). The file is cut at the last cluster boundary before that point. With restart markers (DRI),
+    /// the clusters after the cut are searched for the data that continues the restart-marker sequence to the end of
+    /// the image — that rebuilds the whole picture. Without restart markers only the first piece can be identified;
+    /// it is returned as a partial picture (top part) and marked as such.
+    /// </summary>
+    private static CarvedFile? JpegFragments(IBlockDevice dev, long start, long searchBytes = 64 * MiB)
+    {
+        var c = new Cursor(dev, start, start + 128 * MiB);
+        long p = start + 2;
+        bool frame = false;
+        int restartInterval = 0;
+        long entropy = -1;
+        for (int guard = 0; guard < 1000 && entropy < 0; guard++)
+        {
+            if (c.Byte(p) != 0xFF) return null;
+            int m = c.Byte(p + 1);
+            if (m is < 0 or 0xD9) return null;
+            int len = c.U16BE(p + 2);
+            if (len is < 2 or ushort.MaxValue) return null;
+            if (m is 0xC0 or 0xC1) frame = true;          // baseline / extended sequential only
+            if (m is 0xC2 or 0xC3) return null;            // progressive: several scans, not handled
+            if (m == 0xDD && len == 4) restartInterval = c.U16BE(p + 4);
+            p += 2 + len;
+            if (m == 0xDA) entropy = p;
+        }
+        if (!frame || entropy < 0) return null;
+
+        // follow the entropy data: stuffed bytes, restart markers in sequence, EOI
+        long lastGood = entropy;
+        int expected = 0;
+        long bad = -1;
+        for (long q = entropy; q < c.Limit - 1; q++)
+        {
+            if (c.Byte(q) != 0xFF) continue;
+            int n = c.Byte(q + 1);
+            if (n == 0x00) { q++; continue; }
+            if (n is >= 0xD0 and <= 0xD7 && restartInterval > 0 && n - 0xD0 == expected % 8) { expected++; lastGood = q + 2; q++; continue; }
+            if (n == 0xD9) return null; // complete after all: the contiguous parser handles it
+            bad = q;
+            break;
+        }
+        if (bad < 0) return null;
+        long cut = start + (bad - start) / Cluster * Cluster;
+        if (cut <= lastGood || cut - start < 4 * Cluster) return null;
+
+        if (restartInterval > 0)
+        {
+            for (long g = cut + Cluster; g < Math.Min(dev.Length, cut + searchBytes); g += Cluster)
+            {
+                var end = ContinueRestartSequence(dev, g, expected);
+                if (end is { } eoi)
+                    return new CarvedFile(start, cut - start + eoi - g, "JPEG", "jpg")
+                    {
+                        Fragments = new[] { (start, cut - start), (g, eoi - g) },
+                    };
+            }
+        }
+        return new CarvedFile(start, cut - start + 2, "JPEG", "jpg")
+        {
+            Fragments = new[] { (start, cut - start) }, Partial = true, Tail = new byte[] { 0xFF, 0xD9 },
+        };
+    }
+
+    /// <summary>
+    /// From <paramref name="at"/>, the bytes must be entropy data whose first restart marker is the expected one, then a
+    /// correct marker sequence up to EOI. Returns the end (after EOI), or null.
+    /// </summary>
+    private static long? ContinueRestartSequence(IBlockDevice dev, long at, int expected)
+    {
+        var c = new Cursor(dev, at, at + 64 * MiB);
+        bool first = true;
+        for (long q = at; q < c.Limit - 1; q++)
+        {
+            if (c.Byte(q) != 0xFF) continue;
+            int n = c.Byte(q + 1);
+            if (n == 0x00) { q++; continue; }
+            if (n is >= 0xD0 and <= 0xD7)
+            {
+                if (n - 0xD0 != expected % 8) return null;
+                if (first && q - at > 64 * 1024) return null; // implausibly far for one restart interval
+                first = false;
+                expected++;
+                q++;
+                continue;
+            }
+            if (n == 0xD9) return first ? null : q + 2;
+            return null;
         }
         return null;
     }
@@ -325,7 +440,10 @@ public sealed class CarvingRecoveryReader(IBlockDevice device, IReadOnlySet<stri
         return _found.Select((f, i) => new RecoverableFile
         {
             Id = i, Folder = "Carved\\" + f.Kind, Name = $"file-{i + 1:00000}-{f.Offset:X}.{f.Extension}", Size = f.Length,
-            IsDeleted = true, Recoverability = Recoverability.Good, Note = "by content",
+            IsDeleted = true,
+            Recoverability = f.Partial ? Recoverability.Poor : Recoverability.Good,
+            Note = f.Partial ? "by content · fragmented: only the first part was found"
+                 : f.Fragments is { Count: > 1 } fr ? $"by content · reassembled from {fr.Count} pieces" : "by content",
         }).ToList();
     }
 
@@ -333,15 +451,21 @@ public sealed class CarvingRecoveryReader(IBlockDevice device, IReadOnlySet<stri
     {
         var f = _found[(int)file.Id];
         var buf = new byte[1 << 20];
-        long done = 0;
-        while (done < f.Length)
+        long total = 0;
+        foreach (var (offset, length) in f.Fragments ?? new[] { (f.Offset, f.Length) })
         {
-            ct.ThrowIfCancellationRequested();
-            int n = (int)Math.Min(buf.Length, f.Length - done);
-            device.Read(f.Offset + done, buf.AsSpan(0, n));
-            output.Write(buf, 0, n);
-            done += n;
+            long done = 0;
+            while (done < length)
+            {
+                ct.ThrowIfCancellationRequested();
+                int n = (int)Math.Min(buf.Length, length - done);
+                device.Read(offset + done, buf.AsSpan(0, n));
+                output.Write(buf, 0, n);
+                done += n;
+            }
+            total += done;
         }
-        return done;
+        if (f.Tail is { } tail) { output.Write(tail); total += tail.Length; }
+        return total;
     }
 }

@@ -51,6 +51,18 @@ public sealed class DashboardViewModel : PageViewModel
         _queue = queue ?? new OperationQueue();
         _services = services ?? new EditorServices();
         SelectSegmentCommand = new RelayCommand(o => Select(o as SegmentViewModel));
+        ResizeSegmentCommand = new RelayCommand(o => { if (o is SegmentResize r) ResizeByDrag(r.Segment, r.NewSizeBytes); });
+    }
+
+    /// <summary>Edge drag on a disk map: opens the resize editor with the dragged size (the user still reviews and adds it).</summary>
+    public RelayCommand ResizeSegmentCommand { get; }
+
+    public void ResizeByDrag(SegmentViewModel segment, ulong newSize)
+    {
+        if (!segment.CanDragResize) return;
+        Select(segment);
+        OpenEditor(EditorMode.Resize);
+        if (Editor is { } e) e.SizeText = (newSize / (1024.0 * 1024 * 1024)).ToString("0.##", System.Globalization.CultureInfo.CurrentCulture);
     }
 
     /// <summary>The open operation editor for the selected segment, if any.</summary>
@@ -330,6 +342,8 @@ public sealed record ThemeOption(ThemeMode Mode, string NameKey)
     public string Name => L(NameKey);
     public override string ToString() => Name;
 }
+
+public sealed record SegmentResize(SegmentViewModel Segment, ulong NewSizeBytes);
 
 public sealed record RetentionOption(int Days, string Text)
 {

@@ -124,6 +124,23 @@ public static class RawIntegrationTests
     }
 
     [Test]
+    public static async Task Move_exfat_partition_patches_its_offset_and_keeps_data()
+    {
+        var letter = FreeLetter();
+        using var vd = await VirtualDisk.CreateAsync(1405, "convert gpt", "create partition primary size=120",
+            "format fs=exfat label=LE-XMOVE quick", $"assign letter={letter}");
+        var hash = WritePayload($"{letter}:\\");
+        var part = (await vd.ReadAsync()).Partitions.Single(p => p.Role == PartitionRole.BasicData);
+        var target = part.OffsetBytes + 300 * MiB;
+        var r = await MakeEngine().ExecuteAsync(new DiskOperation[] { new MovePartitionOp(vd.Number, part.OffsetBytes, target, part.SizeBytes) },
+            await Inventory(), new ExecutionPolicy(false), "APPLY");
+        Assert.True(r.Succeeded, "move exFAT: " + Describe(r));
+        Assert.Equal(hash, await ReadPayload(vd.Number, target));
+        var moved = (await vd.ReadAsync()).Partitions.Single(p => p.OffsetBytes == target);
+        Assert.Equal("exFAT", moved.Volume?.FileSystem);
+    }
+
+    [Test]
     public static async Task Clone_vhdx_to_larger_vhdx_with_new_ids_and_verification()
     {
         var letter = FreeLetter();

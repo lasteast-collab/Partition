@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Resize by dragging: drag a partition's right edge on the disk map; the new size opens in the editor for review.
+- File recovery by content rebuilds JPEG photos split in two pieces (when they use restart markers); otherwise the
+  first piece is recovered and clearly marked as partial.
+- exFAT partitions can be moved (tested on Windows).
+
 ## 1.0.0-preview.3
 
 **Lasteast Rescue Boot (Module 39)**
