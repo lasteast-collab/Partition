@@ -122,8 +122,30 @@
                     <TextBlock Text="{ui:Tr Rescue.Title}" Style="{StaticResource Text.Section}" />
                     <TextBlock Text="{ui:Tr Rescue.Hint}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,0,0,6" />
                     <TextBlock Text="{Binding RescueStatus}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Text="{ui:Tr Rescue.LevelLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox ItemsSource="{Binding RescueLevels}" SelectedItem="{Binding SelectedLevel}" DisplayMemberPath="Text" MinWidth="220"
+                                  AutomationProperties.Name="{ui:Tr Rescue.LevelLabel}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding SelectedLevel.Description}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                    <ItemsControl ItemsSource="{Binding CustomComponents}" Visibility="{Binding IsCustom, Converter={StaticResource BoolToVis}}" Margin="0,0,0,6">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate><CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Name}" Margin="0,2" /></DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="{ui:Tr RescueUsb.Title}" FontWeight="SemiBold" Margin="0,8,0,4" />
+                    <TextBlock Text="{ui:Tr RescueUsb.NoDisks}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap"
+                               Visibility="{Binding HasUsbDisks, Converter={StaticResource InvBoolToVis}}" />
+                    <StackPanel Visibility="{Binding HasUsbDisks, Converter={StaticResource BoolToVis}}">
+                        <ComboBox ItemsSource="{Binding UsbDisks}" SelectedItem="{Binding UsbDisk}" DisplayMemberPath="Title" MinWidth="320" HorizontalAlignment="Left"
+                                  AutomationProperties.Name="{ui:Tr RescueUsb.Title}" />
+                        <TextBlock Text="{Binding UsbInfo}" TextWrapping="Wrap" Margin="0,4,0,4" />
+                        <TextBlock Text="{ui:Tr RescueUsb.Warning}" TextWrapping="Wrap" Foreground="{DynamicResource Sev.High}" Margin="0,0,0,6" />
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <Button Style="{StaticResource Button.Accent}" Command="{Binding BuildIsoCommand}" Content="{ui:Tr Rescue.Build}" Padding="12,6" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource Button.Accent}" Command="{Binding CreateUsbCommand}" Content="{ui:Tr RescueUsb.Create}" Padding="12,6" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource Button.Outline}" Command="{Binding BuildIsoCommand}" Content="{ui:Tr Rescue.Build}" Padding="12,6" Margin="0,0,8,0" />
                         <Button Style="{StaticResource Button.Outline}" Command="{Binding CancelBuildCommand}" Content="{ui:Tr Editor.Cancel}" Padding="12,6"
                                 Visibility="{Binding Building, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
@@ -131,6 +153,12 @@
                         <ItemsControl.Template><ControlTemplate><ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter /></ScrollViewer></ControlTemplate></ItemsControl.Template>
                         <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <Expander Header="{ui:Tr Rescue.TestTitle}" Margin="0,8,0,0">
+                        <StackPanel Margin="0,6,0,0">
+                            <TextBlock Text="{ui:Tr Rescue.TestSteps}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                            <TextBlock Text="{ui:Tr Rescue.SecureBoot}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </Border>
         </StackPanel>

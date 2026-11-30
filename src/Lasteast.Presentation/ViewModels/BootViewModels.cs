@@ -1,3 +1,4 @@
+using Lasteast.Core.Rescue;
 using System.Collections.ObjectModel;
 using Lasteast.Core.Backup;
 using Lasteast.Core.Boot;
@@ -71,6 +72,9 @@ public sealed class BootRecoveryPageViewModel : PageViewModel
             if (r.Any(i => i.IsError)) Status = string.Join(" ", r.Where(i => i.IsError).Select(OperationText.Issue)); else _openPending();
         });
         BuildIsoCommand = new AsyncRelayCommand(BuildIsoAsync, ex => { Err(ex); Building = false; });
+        CreateUsbCommand = new AsyncRelayCommand(CreateUsbAsync, ex => { Err(ex); Building = false; });
+        foreach (var c in RescueComponents.Full.Except(RescueComponents.Standard))
+            CustomComponents.Add(new ComponentChoice(c));
         _err = Err;
         SetTimeoutCommand = new AsyncRelayCommand(async () =>
         {
@@ -237,6 +241,65 @@ public sealed class BootRecoveryPageViewModel : PageViewModel
         Status = Loc.Instance.Format("Boot.BcdCount", BcdEntries.Count);
     }
 
+    // ---- rescue media options (Module 39 §1)
+    public IReadOnlyList<LevelChoice> RescueLevels => Enum.GetValues<RescueLevel>().Select(l => new LevelChoice(l, L("Rescue.Level." + l), L("Rescue.Level." + l + ".Desc"))).ToList();
+    private RescueLevel _level = RescueLevel.Standard;
+    public LevelChoice? SelectedLevel
+    {
+        get => RescueLevels.FirstOrDefault(x => x.Level == _level);
+        set { if (value is null || value.Level == _level) return; _level = value.Level; OnPropertyChanged(); OnPropertyChanged(nameof(IsCustom)); }
+    }
+    public bool IsCustom => _level == RescueLevel.Custom;
+    public ObservableCollection<ComponentChoice> CustomComponents { get; } = new();
+    private RescueMediaOptions Options => new(_level, _level == RescueLevel.Custom ? CustomComponents.Where(c => c.IsSelected).Select(c => c.Name).ToList() : null);
+
+    public ObservableCollection<DiskChoice> UsbDisks { get; } = new();
+    private DiskChoice? _usb;
+    public DiskChoice? UsbDisk { get => _usb; set { if (Set(ref _usb, value)) OnPropertyChanged(nameof(UsbInfo)); } }
+    public bool HasUsbDisks => UsbDisks.Count > 0;
+    public AsyncRelayCommand CreateUsbCommand { get; }
+
+    /// <summary>Capacity and boot compatibility of the chosen USB disk.</summary>
+    public string UsbInfo
+    {
+        get
+        {
+            var d = _inv?.Disks.FirstOrDefault(x => x.Number == _usb?.Number);
+            if (d is null) return "";
+            var part = WriteRescueMediaOp.PartitionSize(d.SizeBytes);
+            var text = Loc.Instance.Format("RescueUsb.Info", Size(d.SizeBytes), Size(part));
+            if (d.SizeBytes - part > 64UL << 20) text += " " + Loc.Instance.Format("RescueUsb.InfoRest", Size(d.SizeBytes - part));
+            if (d.Partitions.Count > 0) text += " " + Loc.Instance.Format("RescueUsb.InfoErase", d.Partitions.Count);
+            return text;
+        }
+    }
+
+    private static string MediaCache => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lasteast", "RescueMedia");
+
+    /// <summary>Builds the media files, then queues writing them to the USB disk (applied from Pending, like every change).</summary>
+    private async Task CreateUsbAsync()
+    {
+        var d = _inv?.Disks.FirstOrDefault(x => x.Number == _usb?.Number);
+        if (d is null) { Status = L("RescueUsb.PickDisk"); return; }
+        if (!_shell.Confirm(L("Rescue.Title"), Loc.Instance.Format("RescueUsb.Confirm", d.Number, d.Model ?? "", Size(d.SizeBytes)))) return;
+        var probe = new WriteRescueMediaOp(d.Number, MediaCache);
+        var pre = _queue.Preview(probe);
+        if (pre.Any(i => i.IsError)) { Status = string.Join(" ", pre.Where(i => i.IsError).Select(OperationText.Issue)); return; }
+        Building = true;
+        RescueLog.Clear();
+        _cts = new CancellationTokenSource();
+        var log = new Progress<string>(l => { RescueLog.Add(l); while (RescueLog.Count > 400) RescueLog.RemoveAt(0); });
+        try
+        {
+            var folder = await _rescue.BuildMediaFolderAsync(MediaCache, Options, log, _cts.Token);
+            var r = _queue.TryAdd(new WriteRescueMediaOp(d.Number, folder));
+            if (r.Any(i => i.IsError)) Status = string.Join(" ", r.Where(i => i.IsError).Select(OperationText.Issue));
+            else { Status = L("RescueUsb.Queued"); _openPending(); }
+        }
+        catch (OperationCanceledException) { Status = L("LostP.Cancelled"); }
+        Building = false;
+    }
+
     private async Task BuildIsoAsync()
     {
         var folder = _shell.PickFolder();
@@ -248,7 +311,7 @@ public sealed class BootRecoveryPageViewModel : PageViewModel
         var log = new Progress<string>(l => { RescueLog.Add(l); while (RescueLog.Count > 400) RescueLog.RemoveAt(0); });
         try
         {
-            var path = await _rescue.BuildIsoAsync(iso, log, _cts.Token);
+            var path = await _rescue.BuildIsoAsync(iso, Options, log, _cts.Token);
             Status = Loc.Instance.Format("Rescue.Built", path);
             _shell.RevealFile(path);
         }
@@ -268,6 +331,16 @@ public sealed class BootRecoveryPageViewModel : PageViewModel
             MbrDisks.Add(new DiskChoice(d.Number, $"{L("Common.Disk")} {d.Number} — {d.Model} · {Size(d.SizeBytes)}"));
         _mbrDisk = MbrDisks.FirstOrDefault(x => x.Number == keepMbr);
         OnPropertyChanged(nameof(MbrDisk));
+        var keepUsb = _usb?.Number;
+        UsbDisks.Clear();
+        foreach (var d in _inv?.Disks.Where(d => (d.Bus == BusKind.Usb || d.IsRemovable) && !d.IsWindowsDisk && !d.IsBootDisk) ?? Enumerable.Empty<DiskInfo>())
+            UsbDisks.Add(new DiskChoice(d.Number, $"{L("Common.Disk")} {d.Number} — {d.Model} · {Size(d.SizeBytes)}"));
+        _usb = UsbDisks.FirstOrDefault(x => x.Number == keepUsb) ?? UsbDisks.FirstOrDefault();
+        OnPropertyChanged(nameof(UsbDisk));
+        OnPropertyChanged(nameof(UsbInfo));
+        OnPropertyChanged(nameof(HasUsbDisks));
+        OnPropertyChanged(nameof(RescueLevels));
+        OnPropertyChanged(nameof(SelectedLevel));
         Backups.Clear();
         if (_inv is null || _inv.IsSampleData || !Directory.Exists(_backupRoot)) return;
         foreach (var folder in Directory.GetDirectories(_backupRoot).OrderByDescending(f => f).Take(30))
@@ -289,20 +362,91 @@ public sealed class BootRecoveryPageViewModel : PageViewModel
     }
 }
 
+public sealed record LevelChoice(RescueLevel Level, string Text, string Description)
+{
+    public override string ToString() => Text;
+}
+
+public sealed class ComponentChoice : ObservableObject
+{
+    private bool _isSelected;
+    public ComponentChoice(string name) => Name = name;
+    public string Name { get; }
+    public bool IsSelected { get => _isSelected; set => Set(ref _isSelected, value); }
+}
+
 public sealed record AccountScenario(string TitleKey, string StepsKey, string? Link)
 {
     public string Title => L(TitleKey);
     public string Steps => L(StepsKey);
 }
 
+public sealed class InstallationRow
+{
+    public InstallationRow(WindowsInstallation w)
+    {
+        Model = w;
+        var ver = string.Join(", ", new[] { w.DisplayVersion, w.Build is null ? null : "build " + w.Build }.Where(x => !string.IsNullOrEmpty(x)));
+        Title = $"{(w.ProductName.Length > 0 && w.Family is not WindowsFamily.Eleven ? w.ProductName : w.FamilyName + (w.Edition is { } e ? " " + e : ""))}"
+                + (ver.Length > 0 ? $" ({ver})" : "") + $" — {w.Root}";
+        Location = Loc.Instance.Format("Win.Location", w.DiskNumber?.ToString() ?? "?", w.PartitionNumber?.ToString() ?? "?", w.BootMode.Length > 0 ? w.BootMode : "—",
+                       w.ComputerName ?? "—") + (w.IsRunning ? " · " + L("Win.Running") : "") + (w.JoinedDomain is { } d ? " · " + Loc.Instance.Format("Win.Domain", d) : "");
+        State = w.State switch
+        {
+            InstallState.Ok => L("Win.State.Ok"),
+            InstallState.Unsupported => L("Win.State.Unsupported"),
+            _ => L("Win.State.Damaged") + ": " + string.Join("; ", w.Problems.Select(L)),
+        };
+    }
+
+    public WindowsInstallation Model { get; }
+    public string Title { get; }
+    public string Location { get; }
+    public string State { get; }
+    public bool IsDamaged => Model.State != InstallState.Ok;
+    public bool Encrypted => Model.Encrypted;
+    public override string ToString() => Title;
+}
+
+public sealed class ProfileRow
+{
+    public ProfileRow(WindowsProfile p)
+    {
+        Model = p;
+        Title = p.UserName + " — " + L("Acc.Kind." + p.Kind) + (p.MicrosoftAccountHint is { } h ? $" ({h})" : "");
+    }
+    public WindowsProfile Model { get; }
+    public string Title { get; }
+    public override string ToString() => Title;
+}
+
+public sealed class MethodRow
+{
+    public MethodRow(RecoveryMethod m) => Model = m;
+    public RecoveryMethod Model { get; }
+    public string Title => L(Model.TitleKey);
+    public string Steps => L(Model.StepsKey);
+    public string Impact => L(Model.ImpactKey);
+    public string? Link => Model.Link;
+    public bool NeedsBackupFirst => Model.NeedsBackupFirst;
+}
+
+public sealed record CompatRow(string Name, string Assistance);
+
 /// <summary>
 /// Module 39 — Windows account recovery, guidance only: every path is a supported Microsoft method. Lasteast never
 /// bypasses Microsoft-account or domain authentication, never circumvents BitLocker and never reads credentials.
+/// The wizard: detect installations → pick one → pick the account (local / Microsoft / work / domain) → supported
+/// methods with their impact → back up first where the method can lose data → verify Windows afterwards.
 /// </summary>
 public sealed class AccountRecoveryPageViewModel : PageViewModel
 {
     private readonly Action _openBackup;
     private readonly IShellService _shell;
+    private StorageInventory? _inv;
+    private InstallationRow? _installation;
+    private ProfileRow? _profile;
+    private string? _detectStatus;
 
     public AccountRecoveryPageViewModel(IShellService shell, Action openBackup)
     {
@@ -310,15 +454,79 @@ public sealed class AccountRecoveryPageViewModel : PageViewModel
         _openBackup = openBackup;
         OpenBackupCommand = new RelayCommand(() => _openBackup());
         CopyLinkCommand = new RelayCommand(o => { if (o is string s) { _shell.CopyToClipboard(s); Copied = Loc.Instance.Format("Acc.Copied", s); } });
+        DetectCommand = new AsyncRelayCommand(DetectAsync, ex => DetectStatus = ErrorText(ex));
     }
 
     public override string TitleKey => "Nav.AccountRecovery";
     public RelayCommand OpenBackupCommand { get; }
     public RelayCommand CopyLinkCommand { get; }
+    public AsyncRelayCommand DetectCommand { get; }
     private string? _copied;
     public string? Copied { get => _copied; private set { Set(ref _copied, value); OnPropertyChanged(nameof(HasCopied)); } }
     public bool HasCopied => _copied is not null;
 
+    /// <summary>Set by the host: installation scanner (Windows) and BitLocker status.</summary>
+    public IWindowsInstallationScanner? Scanner { get; set; }
+    public Core.Info.ISystemInfoProvider? SystemInfo { get; set; }
+    public bool CanDetect => Scanner is not null;
+
+    public string? DetectStatus { get => _detectStatus; private set { Set(ref _detectStatus, value); OnPropertyChanged(nameof(HasDetectStatus)); } }
+    public bool HasDetectStatus => !string.IsNullOrEmpty(_detectStatus);
+    public ObservableCollection<InstallationRow> Installations { get; } = new();
+    public ObservableCollection<ProfileRow> Profiles { get; } = new();
+    public ObservableCollection<MethodRow> Methods { get; } = new();
+    public bool HasInstallations => Installations.Count > 0;
+    public bool HasProfiles => Profiles.Count > 0;
+    public bool ShowEncryptionWarning => _installation?.Encrypted == true;
+
+    public InstallationRow? SelectedInstallation
+    {
+        get => _installation;
+        set
+        {
+            if (!Set(ref _installation, value)) return;
+            Profiles.Clear();
+            foreach (var p in value?.Model.Profiles ?? Array.Empty<WindowsProfile>()) Profiles.Add(new ProfileRow(p));
+            OnPropertyChanged(nameof(HasProfiles));
+            OnPropertyChanged(nameof(ShowEncryptionWarning));
+            SelectedProfile = Profiles.Count == 1 ? Profiles[0] : null;
+            RebuildMethods();
+        }
+    }
+
+    public ProfileRow? SelectedProfile
+    {
+        get => _profile;
+        set { if (Set(ref _profile, value)) RebuildMethods(); }
+    }
+
+    private void RebuildMethods()
+    {
+        Methods.Clear();
+        if (_installation is null) return;
+        foreach (var m in AccountRecovery.MethodsFor(_installation.Model.Family, _profile?.Model.Kind ?? AccountKind.Unknown, _installation.Model.Encrypted))
+            Methods.Add(new MethodRow(m));
+    }
+
+    private async Task DetectAsync()
+    {
+        if (Scanner is null || _inv is null) return;
+        DetectStatus = L("Win.Detecting");
+        var bitlocker = SystemInfo is null ? Array.Empty<Core.Info.BitLockerVolume>() : await SystemInfo.BitLockerAsync();
+        bool Encrypted(VolumeInfo v) => bitlocker.Any(b => b.Protection == Core.Info.BitLockerProtection.On
+            && (string.Equals(b.VolumeGuidPath.TrimEnd('\\'), v.VolumeGuidPath.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || b.DriveLetter == v.DriveLetter && v.DriveLetter is not null));
+        var inv = _inv;
+        var found = await Task.Run(() => Scanner.Scan(inv, Encrypted));
+        Installations.Clear();
+        foreach (var w in found) Installations.Add(new InstallationRow(w));
+        OnPropertyChanged(nameof(HasInstallations));
+        DetectStatus = found.Count == 0 ? L("Win.NoneFound") : Loc.Instance.Format("Win.Found", found.Count);
+        SelectedInstallation = Installations.FirstOrDefault(i => !i.Model.IsRunning) ?? Installations.FirstOrDefault();
+    }
+
+    public IReadOnlyList<CompatRow> Compatibility => AccountRecovery.Compatibility.Select(c => new CompatRow(c.Name, L(c.AssistanceKey))).ToList();
+
+    /// <summary>Fallback when no installation is detected: the scenarios by account type.</summary>
     public IReadOnlyList<AccountScenario> Scenarios { get; } = new[]
     {
         new AccountScenario("Acc.Msa.Title", "Acc.Msa.Steps", "https://account.live.com/password/reset"),
@@ -332,7 +540,10 @@ public sealed class AccountRecoveryPageViewModel : PageViewModel
     public override void Refresh(AppState state)
     {
         base.Refresh(state);
+        _inv = state.Inventory;
         OnPropertyChanged(nameof(Scenarios)); // re-read localized text
+        OnPropertyChanged(nameof(Compatibility));
+        OnPropertyChanged(nameof(CanDetect));
     }
 }
 

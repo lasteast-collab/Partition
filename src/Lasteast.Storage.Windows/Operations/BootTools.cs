@@ -1,3 +1,5 @@
+using Lasteast.Core.Rescue;
+using Lasteast.Core.Files;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -225,7 +227,28 @@ public sealed class WinPeRescueMediaBuilder : IRescueMediaBuilder
         return new(adk, pe, root, File.Exists(Path.Combine(_payload, "lasteast.exe")) ? _payload : null);
     }
 
-    public Task<string> BuildIsoAsync(string isoPath, IProgress<string> log, CancellationToken ct) => Task.Run(() =>
+    public Task<string> BuildIsoAsync(string isoPath, RescueMediaOptions options, IProgress<string> log, CancellationToken ct) =>
+        Task.Run(() => Build(options, log, ct, (work, cmd, step) =>
+        {
+            if (File.Exists(isoPath)) File.Delete(isoPath);
+            step("MakeWinPEMedia /ISO", cmd($"MakeWinPEMedia /ISO \"{work}\" \"{isoPath}\""));
+            log.Report("✓ " + isoPath);
+            return isoPath;
+        }), ct);
+
+    public Task<string> BuildMediaFolderAsync(string folder, RescueMediaOptions options, IProgress<string> log, CancellationToken ct) =>
+        Task.Run(() => Build(options, log, ct, (work, _, _) =>
+        {
+            log.Report("» Media files → " + folder);
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            var report = TreeCopier.Copy(Path.Combine(work, "media"), folder, null, ct);
+            if (!report.Ok) throw new OperationFailedException("Rescue.Error.Step", string.Join("; ", report.Errors.Take(3).Select(e => $"{e.Path}: {e.Error}")));
+            MediaManifest.Write(folder, ct);
+            log.Report("✓ " + folder);
+            return folder;
+        }), ct);
+
+    private string Build(RescueMediaOptions options, IProgress<string> log, CancellationToken ct, Func<string, Func<string, string>, Action<string, string>, string> finish)
     {
         var st = Detect();
         if (!st.AdkInstalled || !st.WinPeInstalled) throw new OperationFailedException("Rescue.Error.NoAdk");
@@ -236,27 +259,30 @@ public sealed class WinPeRescueMediaBuilder : IRescueMediaBuilder
         var work = Path.Combine(Path.GetTempPath(), "LasteastRescue-" + Guid.NewGuid().ToString("N")[..8]);
         var mount = Path.Combine(work, "mount");
         var ocs = Path.Combine(pe, @"amd64\WinPE_OCs");
+        var dism = Proc.System32("dism.exe");
+        var cmdExe = Proc.System32("cmd.exe");
         string Cmd(string inner) => $"/c call \"{env}\" >nul && {inner}";
-        void Step(string what, string exe, string args)
+        void Run(string what, string exe, string args)
         {
             ct.ThrowIfCancellationRequested();
             log.Report("» " + what);
             var (code, output) = Proc.Run(exe, args, 1_800_000, log);
             if (code != 0) throw new OperationFailedException("Rescue.Error.Step", $"{what}: exit {code}\n{output}");
         }
-        var dism = Proc.System32("dism.exe");
-        var cmd = Proc.System32("cmd.exe");
         bool mounted = false;
         try
         {
-            Step("copype", cmd, Cmd($"copype amd64 \"{work}\""));
-            Step("Mount boot.wim", dism, $"/Mount-Image /ImageFile:\"{Path.Combine(work, @"media\sources\boot.wim")}\" /Index:1 /MountDir:\"{mount}\"");
+            log.Report($"Level: {options.Level} — {string.Join(", ", RescueComponents.For(options))}");
+            Run("copype", cmdExe, Cmd($"copype amd64 \"{work}\""));
+            Run("Mount boot.wim", dism, $"/Mount-Image /ImageFile:\"{Path.Combine(work, @"media\sources\boot.wim")}\" /Index:1 /MountDir:\"{mount}\"");
             mounted = true;
-            foreach (var oc in new[] { "WinPE-WMI", "WinPE-StorageWMI", "WinPE-Scripting", "WinPE-SecureStartup", "WinPE-FMAPI" })
+            foreach (var oc in RescueComponents.For(options))
             {
                 var cab = Path.Combine(ocs, oc + ".cab");
-                if (File.Exists(cab)) Step("Add " + oc, dism, $"/Image:\"{mount}\" /Add-Package /PackagePath:\"{cab}\"");
-                else log.Report($"  ({oc} not found in the ADK; skipped)");
+                if (!File.Exists(cab)) { log.Report($"  ({oc} not found in the ADK; skipped)"); continue; }
+                Run("Add " + oc, dism, $"/Image:\"{mount}\" /Add-Package /PackagePath:\"{cab}\"");
+                var lang = Path.Combine(ocs, "en-us", oc + "_en-us.cab");
+                if (File.Exists(lang)) Run($"Add {oc} (en-us)", dism, $"/Image:\"{mount}\" /Add-Package /PackagePath:\"{lang}\"");
             }
             log.Report("» Copy Lasteast rescue tools");
             var target = Path.Combine(mount, "Lasteast");
@@ -268,17 +294,14 @@ public sealed class WinPeRescueMediaBuilder : IRescueMediaBuilder
             }
             File.WriteAllText(Path.Combine(mount, @"Windows\System32\startnet.cmd"),
                 "@echo off\r\nwpeinit\r\ntitle Lasteast Rescue Boot\r\nX:\\Lasteast\\lasteast.exe rescue\r\ncmd /k echo Type X:\\Lasteast\\lasteast.exe rescue to open the menu again.\r\n");
-            Step("Commit image", dism, $"/Unmount-Image /MountDir:\"{mount}\" /Commit");
+            Run("Commit image", dism, $"/Unmount-Image /MountDir:\"{mount}\" /Commit");
             mounted = false;
-            if (File.Exists(isoPath)) File.Delete(isoPath);
-            Step("MakeWinPEMedia /ISO", cmd, Cmd($"MakeWinPEMedia /ISO \"{work}\" \"{isoPath}\""));
-            log.Report("✓ " + isoPath);
-            return isoPath;
+            return finish(work, Cmd, (what, args) => Run(what, cmdExe, args));
         }
         finally
         {
             if (mounted) Proc.Run(dism, $"/Unmount-Image /MountDir:\"{mount}\" /Discard");
             try { Directory.Delete(work, true); } catch { }
         }
-    }, ct);
+    }
 }

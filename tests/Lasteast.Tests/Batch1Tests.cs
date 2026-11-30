@@ -451,3 +451,212 @@ public static class Batch6Tests
         finally { Directory.Delete(dir, true); }
     }
 }
+
+public static class Batch7Tests
+{
+    private const ulong MiB = 1024 * 1024, GiB = 1024 * MiB;
+    private const string CV = @"Microsoft\Windows NT\CurrentVersion";
+
+    [Test]
+    public static void Offline_hive_reads_keys_strings_and_dwords()
+    {
+        var hive = new Lasteast.Core.Rescue.OfflineHive(new Lasteast.Core.Rescue.HiveBuilder()
+            .String(CV, "ProductName", "Windows 10 Pro").Dword(CV, "CurrentMajorVersionNumber", 10).String(CV, "CurrentBuildNumber", "22631")
+            .Key(@"Microsoft\Windows NT\CurrentVersion\ProfileList\S-1-5-18").Key(@"Microsoft\Windows NT\CurrentVersion\ProfileList\S-1-5-21-1-2-3-1001")
+            .Build());
+        Assert.Equal("Windows 10 Pro", hive.GetString(CV, "productname"));
+        Assert.Equal(10u, hive.GetDword(@"microsoft\WINDOWS NT\currentversion", "CurrentMajorVersionNumber"));
+        Assert.Equal(null, hive.GetString(CV, "Missing"));
+        Assert.Equal(null, hive.GetDword(CV, "ProductName")); // wrong type is not converted
+        Assert.True(hive.SubKeys(@"Microsoft\Windows NT\CurrentVersion\ProfileList").SequenceEqual(new[] { "S-1-5-18", "S-1-5-21-1-2-3-1001" }));
+        Assert.Equal(0, hive.SubKeys(@"No\Such\Key").Count);
+        Assert.Throws<FormatException>(() => new Lasteast.Core.Rescue.OfflineHive(new byte[9000]));
+    }
+
+    private sealed class FakeFiles(HashSet<string> files, Dictionary<string, byte[]> hives) : Lasteast.Core.Rescue.IInstallFiles
+    {
+        public bool Exists(string p) => files.Contains(p, StringComparer.OrdinalIgnoreCase) || hives.Keys.Contains(p, StringComparer.OrdinalIgnoreCase);
+        public Lasteast.Core.Rescue.IRegistrySource? Hive(string p) => hives.TryGetValue(p, out var b) ? new Lasteast.Core.Rescue.OfflineHive(b) : null;
+    }
+
+    private static FakeFiles Win(Lasteast.Core.Rescue.HiveBuilder software, bool kernel = true, string? computer = "PC1")
+    {
+        var system = new Lasteast.Core.Rescue.HiveBuilder().Dword("Select", "Current", 1);
+        if (computer is not null) system.String(@"ControlSet001\Control\ComputerName\ComputerName", "ComputerName", computer);
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"Windows\System32", @"Windows\System32\winload.efi" };
+        if (kernel) files.Add(@"Windows\System32\ntoskrnl.exe");
+        return new FakeFiles(files, new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"Windows\System32\config\SOFTWARE"] = software.Build(),
+            [@"Windows\System32\config\SYSTEM"] = system.Build(),
+        });
+    }
+
+    private static readonly Lasteast.Core.Rescue.InstallCandidate D = new("D:\\", 1, 3, false, PartitionStyle.Gpt, false);
+
+    [Test]
+    public static void Windows_11_with_microsoft_and_local_accounts_is_detected()
+    {
+        const string msa = "S-1-5-21-11-22-33-1001", local = "S-1-5-21-11-22-33-1002";
+        var cache = $@"Microsoft\IdentityStore\LogonCache\{Lasteast.Core.Rescue.WindowsInstallations.MicrosoftAccountProvider}\Sid2Name";
+        var sw = new Lasteast.Core.Rescue.HiveBuilder()
+            .String(CV, "ProductName", "Windows 10 Home").String(CV, "CurrentVersion", "6.3").Dword(CV, "CurrentMajorVersionNumber", 10)
+            .String(CV, "CurrentBuildNumber", "26100").String(CV, "DisplayVersion", "24H2").String(CV, "EditionID", "Core")
+            .String($@"{CV}\ProfileList\{msa}", "ProfileImagePath", @"C:\Users\anna").String($@"{CV}\ProfileList\{local}", "ProfileImagePath", @"C:\Users\Guest2")
+            .Key($@"{CV}\ProfileList\S-1-5-18")
+            .String($@"{cache}\{msa}", "IdentityName", "anna.levi@outlook.com");
+        var w = Lasteast.Core.Rescue.WindowsInstallations.Inspect(D, Win(sw))!;
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Eleven, w.Family); // ProductName still says "Windows 10" on 11
+        Assert.Equal(Lasteast.Core.Rescue.InstallState.Ok, w.State);
+        Assert.Equal("PC1", w.ComputerName);
+        Assert.Equal("UEFI", w.BootMode);
+        Assert.Equal(2, w.Profiles.Count); // S-1-5-18 (system) is not a person
+        var anna = w.Profiles.Single(p => p.UserName == "anna");
+        Assert.Equal(Lasteast.Core.Rescue.AccountKind.Microsoft, anna.Kind);
+        Assert.Equal("a•••@outlook.com", anna.MicrosoftAccountHint);
+        Assert.Equal(Lasteast.Core.Rescue.AccountKind.Local, w.Profiles.Single(p => p.UserName == "Guest2").Kind);
+    }
+
+    [Test]
+    public static void Domain_work_damaged_and_unreadable_cache_cases()
+    {
+        // Windows 7 joined to a domain: no Microsoft accounts, profile may be local or domain
+        var w7 = new Lasteast.Core.Rescue.HiveBuilder().String(CV, "ProductName", "Windows 7 Professional").String(CV, "CurrentVersion", "6.1")
+            .String(CV, "CurrentBuildNumber", "7601").String(@"Microsoft\Windows NT\CurrentVersion\Winlogon", "DefaultDomainName", "CONTOSO")
+            .String($@"{CV}\ProfileList\S-1-5-21-9-9-9-1105", "ProfileImagePath", @"C:\Users\jdoe");
+        var a = Lasteast.Core.Rescue.WindowsInstallations.Inspect(D, Win(w7))!;
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Seven, a.Family);
+        Assert.Equal("CONTOSO", a.JoinedDomain);
+        Assert.Equal(Lasteast.Core.Rescue.AccountKind.LocalOrDomain, a.Profiles.Single().Kind);
+
+        // Entra ID (work) account and a Windows 10 whose sign-in cache is unreadable → "unknown", never a guess
+        var w10 = new Lasteast.Core.Rescue.HiveBuilder().String(CV, "ProductName", "Windows 10 Pro").Dword(CV, "CurrentMajorVersionNumber", 10)
+            .String(CV, "CurrentBuildNumber", "19045")
+            .String($@"{CV}\ProfileList\S-1-12-1-111-222-333-444", "ProfileImagePath", @"C:\Users\worker")
+            .String($@"{CV}\ProfileList\S-1-5-21-5-5-5-1001", "ProfileImagePath", @"C:\Users\home");
+        var b = Lasteast.Core.Rescue.WindowsInstallations.Inspect(D, Win(w10, kernel: false))!;
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Ten, b.Family);
+        Assert.Equal(Lasteast.Core.Rescue.AccountKind.WorkOrSchool, b.Profiles.Single(p => p.UserName == "worker").Kind);
+        Assert.Equal(Lasteast.Core.Rescue.AccountKind.Unknown, b.Profiles.Single(p => p.UserName == "home").Kind);
+        Assert.Equal(Lasteast.Core.Rescue.InstallState.Damaged, b.State);
+        Assert.True(b.Problems.Contains("Win.Problem.NoKernel"));
+
+        // not Windows at all
+        Assert.Equal(null, Lasteast.Core.Rescue.WindowsInstallations.Inspect(D, new FakeFiles(new HashSet<string>(), new Dictionary<string, byte[]>())));
+    }
+
+    [Test]
+    public static void Version_classification_covers_xp_to_11()
+    {
+        Lasteast.Core.Rescue.WindowsFamily C(string? v, uint? m, string? b, string? t = null, string n = "") => Lasteast.Core.Rescue.WindowsInstallations.Classify(v, m, b, t, n);
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Xp, C("5.1", null, "2600"));
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Vista, C("6.0", null, "6002"));
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Seven, C("6.1", null, "7601"));
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Eight, C("6.2", null, "9200"));
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.EightOne, C("6.3", null, "9600"));
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Ten, C("6.3", 10, "19045"));
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Ten, C("6.3", null, "10240")); // early 10 without the major number
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Eleven, C("6.3", 10, "22000"));
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Server, C("6.3", 10, "20348", "Server", "Windows Server 2022"));
+        Assert.Equal(Lasteast.Core.Rescue.WindowsFamily.Unknown, C(null, null, null));
+    }
+
+    [Test]
+    public static void Recovery_methods_match_account_type_and_version()
+    {
+        string Ids(Lasteast.Core.Rescue.WindowsFamily f, Lasteast.Core.Rescue.AccountKind k, bool enc = false) =>
+            string.Join(",", Lasteast.Core.Rescue.AccountRecovery.MethodsFor(f, k, enc).Select(m => m.Id));
+        Assert.Equal("msa,pin,reset,reinstall", Ids(Lasteast.Core.Rescue.WindowsFamily.Eleven, Lasteast.Core.Rescue.AccountKind.Microsoft));
+        Assert.Equal("bitlocker,msa,pin,reset,reinstall", Ids(Lasteast.Core.Rescue.WindowsFamily.Ten, Lasteast.Core.Rescue.AccountKind.Microsoft, enc: true));
+        Assert.Equal("local,other-admin,reset,reinstall", Ids(Lasteast.Core.Rescue.WindowsFamily.Ten, Lasteast.Core.Rescue.AccountKind.Local));
+        Assert.Equal("reset-disk,other-admin,legacy,reinstall", Ids(Lasteast.Core.Rescue.WindowsFamily.Seven, Lasteast.Core.Rescue.AccountKind.Local));
+        Assert.Equal("reset-disk,other-admin,legacy,reinstall", Ids(Lasteast.Core.Rescue.WindowsFamily.Xp, Lasteast.Core.Rescue.AccountKind.Local));
+        Assert.Equal("work,reset,reinstall", Ids(Lasteast.Core.Rescue.WindowsFamily.Eleven, Lasteast.Core.Rescue.AccountKind.WorkOrSchool));
+        Assert.Equal("domain,reset-disk,other-admin,legacy,reinstall", Ids(Lasteast.Core.Rescue.WindowsFamily.Seven, Lasteast.Core.Rescue.AccountKind.LocalOrDomain));
+        // a Microsoft account cannot exist on 7: the local path is shown instead of an MSA reset
+        Assert.True(!Ids(Lasteast.Core.Rescue.WindowsFamily.Seven, Lasteast.Core.Rescue.AccountKind.Unknown).Contains("msa"));
+        // reset / reinstall always offer the backup first
+        Assert.True(Lasteast.Core.Rescue.AccountRecovery.MethodsFor(Lasteast.Core.Rescue.WindowsFamily.Ten, Lasteast.Core.Rescue.AccountKind.Local, false)
+            .Where(m => m.Id is "reset" or "reinstall").All(m => m.NeedsBackupFirst));
+        Assert.Equal(7, Lasteast.Core.Rescue.AccountRecovery.Compatibility.Count);
+        Assert.Equal(null, Lasteast.Core.Rescue.WindowsInstallations.Mask(" "));
+    }
+
+    private static DiskInfo Usb(ulong size, BusKind bus = BusKind.Usb, bool windows = false) => new()
+    {
+        Number = 7, DevicePath = "x", Model = "USB Stick", SizeBytes = size, Style = PartitionStyle.Gpt, Bus = bus, IsWindowsDisk = windows,
+        BytesPerLogicalSector = 512, BytesPerPhysicalSector = 512, UsableStartBytes = MiB, UsableEndBytes = size - MiB,
+        Partitions = new List<PartitionInfo> { new() { DiskNumber = 7, PartitionNumber = 1, OffsetBytes = MiB, SizeBytes = GiB, Style = PartitionStyle.Gpt, Role = PartitionRole.BasicData } },
+    };
+
+    [Test]
+    public static void Rescue_usb_simulation_only_accepts_external_disks()
+    {
+        var sim = LayoutSimulator.Simulate(Usb(64 * GiB), new DiskOperation[] { new WriteRescueMediaOp(7, @"C:\media") });
+        Assert.True(sim.IsValid, string.Join(",", sim.AllIssues.Select(i => i.Key)));
+        var p = sim.After.Partitions.Single();
+        Assert.True(sim.After.Style == PartitionStyle.Mbr && p.MbrActive && p.OffsetBytes == MiB && p.SizeBytes == 32000UL * MiB && p.Volume?.FileSystem == "FAT32");
+        Assert.True(sim.AllIssues.Any(i => i.Key == "RescueUsb.Warn.Rest"));
+        var small = LayoutSimulator.Simulate(Usb(8 * GiB), new DiskOperation[] { new WriteRescueMediaOp(7, "m") });
+        Assert.Equal(8 * GiB - 2 * MiB, small.After.Partitions.Single().SizeBytes);
+        Assert.True(!small.AllIssues.Any(i => i.Key == "RescueUsb.Warn.Rest"));
+
+        Assert.True(LayoutSimulator.Simulate(Usb(64 * GiB, BusKind.Sata), new DiskOperation[] { new WriteRescueMediaOp(7, "m") }).AllIssues.Any(i => i.Key == "RescueUsb.Error.NotExternal"));
+        Assert.True(LayoutSimulator.Simulate(Usb(64 * GiB, windows: true), new DiskOperation[] { new WriteRescueMediaOp(7, "m") }).AllIssues.Any(i => i.Key == "Wipe.Error.SystemDisk"));
+        Assert.True(LayoutSimulator.Simulate(Usb(512 * MiB), new DiskOperation[] { new WriteRescueMediaOp(7, "m") }).AllIssues.Any(i => i.Key == "RescueUsb.Error.TooSmall"));
+
+        // the engine's verification accepts exactly the expected result
+        var written = sim.After with { Partitions = sim.After.Partitions.Select(x => x with { IsPending = false }).ToList() };
+        Assert.Equal(null, GuardedExecutionEngine.Verify(new WriteRescueMediaOp(7, "m"), sim.After, written));
+        Assert.True(GuardedExecutionEngine.Verify(new WriteRescueMediaOp(7, "m"), sim.After, Usb(64 * GiB)) is not null);
+    }
+
+    [Test]
+    public static void Physical_policy_exception_is_only_for_rescue_media_on_usb()
+    {
+        Assert.True(GuardedExecutionEngine.RescueMediaOnly(Usb(16 * GiB), new DiskOperation[] { new WriteRescueMediaOp(7, "m") }));
+        Assert.True(!GuardedExecutionEngine.RescueMediaOnly(Usb(16 * GiB), new DiskOperation[] { new WriteRescueMediaOp(7, "m"), new DeletePartitionOp(7, MiB) }));
+        Assert.True(!GuardedExecutionEngine.RescueMediaOnly(Usb(16 * GiB, BusKind.Nvme), new DiskOperation[] { new WriteRescueMediaOp(7, "m") }));
+        Assert.True(!GuardedExecutionEngine.RescueMediaOnly(Usb(16 * GiB, windows: true), new DiskOperation[] { new WriteRescueMediaOp(7, "m") }));
+        Assert.True(!GuardedExecutionEngine.RescueMediaOnly(Usb(16 * GiB), new DiskOperation[] { new WipeOp(7, null, WipeMethod.Zeros, true) }));
+    }
+
+    [Test]
+    public static void Media_manifest_detects_missing_and_changed_files()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "lp-media-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "sources"));
+        File.WriteAllBytes(Path.Combine(root, "bootmgr"), new byte[] { 1, 2, 3 });
+        File.WriteAllBytes(Path.Combine(root, "sources", "boot.wim"), new byte[70000]);
+        try
+        {
+            Lasteast.Core.Rescue.MediaManifest.Write(root);
+            var ok = Lasteast.Core.Rescue.MediaManifest.Verify(root);
+            Assert.True(ok.Ok && ok.Files == 2);
+            File.WriteAllBytes(Path.Combine(root, "bootmgr"), new byte[] { 1, 2, 4 });
+            File.Delete(Path.Combine(root, "sources", "boot.wim"));
+            var bad = Lasteast.Core.Rescue.MediaManifest.Verify(root);
+            Assert.True(!bad.Ok && bad.Changed == 1 && bad.Missing == 1);
+            Assert.True(!Lasteast.Core.Rescue.MediaManifest.Verify(Path.Combine(root, "sources")).Ok); // no manifest
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Test]
+    public static void Rescue_levels_and_new_cli_operation_kinds()
+    {
+        var std = Lasteast.Core.Boot.RescueComponents.For(new Lasteast.Core.Boot.RescueMediaOptions(Lasteast.Core.Boot.RescueLevel.Standard));
+        var full = Lasteast.Core.Boot.RescueComponents.For(new Lasteast.Core.Boot.RescueMediaOptions(Lasteast.Core.Boot.RescueLevel.Full));
+        var custom = Lasteast.Core.Boot.RescueComponents.For(new Lasteast.Core.Boot.RescueMediaOptions(Lasteast.Core.Boot.RescueLevel.Custom, new[] { "WinPE-PowerShell", "WinPE-NetFx", "Evil-Package" }));
+        Assert.True(std.Contains("WinPE-SecureStartup") && std.Contains("WinPE-WMI") && !std.Contains("WinPE-PowerShell"));
+        Assert.True(full.Count > std.Count && std.All(full.Contains));
+        Assert.True(custom.Contains("WinPE-PowerShell") && std.All(custom.Contains) && !custom.Contains("Evil-Package")); // only known components
+        Assert.True(custom.ToList().IndexOf("WinPE-NetFx") < custom.ToList().IndexOf("WinPE-PowerShell")); // dependency order
+
+        var p = OperationParser.Pairs(new[] { "source=0", "mode=sector", "ids=new" });
+        Assert.True(OperationParser.Parse(5, "clone", p) is CloneDiskOp { SourceDiskNumber: 0, Mode: Lasteast.Core.RawDisk.CloneMode.SectorBySector, NewIdentifiers: true, Verify: true });
+        Assert.True(OperationParser.Parse(5, "wipe", OperationParser.Pairs(new[] { "method=3pass" })) is WipeOp { OffsetBytes: null, Method: WipeMethod.ThreePass });
+        Assert.True(OperationParser.Parse(5, "check", OperationParser.Pairs(new[] { "offset=1MiB" })) is RepairFileSystemOp { OffsetBytes: MiB });
+        Assert.Throws<FormatException>(() => OperationParser.Parse(5, "clone", OperationParser.Pairs(new[] { "source=x" })));
+    }
+}

@@ -105,3 +105,22 @@ public sealed record ConvertPartitionKindOp(int DiskNumber, ulong OffsetBytes, b
     public override OperationKind Kind => OperationKind.ConvertPartitionKind;
     public override int EstimatedSeconds => 3;
 }
+
+/// <summary>
+/// Module 39 — writes Lasteast Rescue Boot media to an external USB disk: the whole disk is cleared and gets one active
+/// FAT32 partition (at most 32,000 MiB, so UEFI and legacy BIOS both start it), the WinPE media files and a boot sector,
+/// then every file is read back and compared with the source. Only USB / removable disks are accepted.
+/// </summary>
+public sealed record WriteRescueMediaOp(int DiskNumber, string MediaFolder) : DiskOperation(DiskNumber)
+{
+    public const string VolumeLabel = "LASTEAST";
+    /// <summary>32,000 MiB: the largest FAT32 volume Windows formats.</summary>
+    public const ulong MaxPartitionBytes = 32000UL << 20;
+    public override OperationKind Kind => OperationKind.RescueMedia;
+    public override bool DestroysData => true;
+    public override int EstimatedSeconds => 240;
+
+    /// <summary>The partition written: from 1 MiB, up to 32,000 MiB (FAT32 as Windows formats it).</summary>
+    public static ulong PartitionSize(ulong diskSize) =>
+        Math.Min(MaxPartitionBytes, ((diskSize > (2UL << 20) ? diskSize - (2UL << 20) : 0) / (1UL << 20)) * (1UL << 20));
+}

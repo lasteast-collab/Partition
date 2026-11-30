@@ -69,6 +69,7 @@ public partial class App : Application
             demo ? null : new Lasteast.Storage.Windows.Operations.WindowsSystemMaintenance());
         // browser caches are skipped while their browser runs
         Lasteast.Core.Cleanup.CleanupService.IsProcessRunning = name => System.Diagnostics.Process.GetProcessesByName(name).Length > 0;
+        if (!demo) vm.AccountPage.Scanner = new Lasteast.Storage.Windows.Detection.WindowsInstallationProbe();
         if (Environment.ProcessPath is { } exe && !demo)
             vm.SettingsPage.Startup = new Lasteast.Storage.Windows.Operations.WindowsStartupRegistration(exe);
         var window = new MainWindow(vm, theme);

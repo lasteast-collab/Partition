@@ -76,6 +76,45 @@ public static partial class LayoutSimulator
         });
     }
 
+    private static DiskInfo ApplyRescueMedia(DiskInfo d, WriteRescueMediaOp r, List<ValidationIssue> issues)
+    {
+        if (d.IsWindowsDisk || d.IsBootDisk) return Fail(issues, "Wipe.Error.SystemDisk", d);
+        if (d.Bus is not (BusKind.Usb or BusKind.FileBackedVirtual) && !d.IsRemovable) return Fail(issues, "RescueUsb.Error.NotExternal", d, d.Number);
+        if (d.SizeBytes < 1UL << 30) return Fail(issues, "RescueUsb.Error.TooSmall", d);
+        if (d.Partitions.Any(p => p.IsPending)) return Fail(issues, "Op.Error.PendingTarget", d);
+        if (string.IsNullOrWhiteSpace(r.MediaFolder)) return Fail(issues, "RescueUsb.Error.NoMedia", d);
+        Warn(issues, "RescueUsb.Warn.Erase", d.Number);
+        var size = WriteRescueMediaOp.PartitionSize(d.SizeBytes);
+        if (size < d.SizeBytes - (2UL << 20)) Warn(issues, "RescueUsb.Warn.Rest");
+        var part = new PartitionInfo
+        {
+            DiskNumber = d.Number,
+            PartitionNumber = 0,
+            OffsetBytes = 1UL << 20,
+            SizeBytes = size,
+            Style = PartitionStyle.Mbr,
+            Role = PartitionRole.BasicData,
+            MbrType = 0x0C,
+            MbrRecognized = true,
+            MbrActive = true,
+            IsPending = true,
+            Alignment = PartitionTypes.GetAlignment(1UL << 20, d.BytesPerPhysicalSector),
+            Volume = new VolumeInfo
+            {
+                VolumeGuidPath = $"pending:{d.Number}:{1UL << 20}",
+                Label = WriteRescueMediaOp.VolumeLabel,
+                FileSystem = "FAT32",
+                CapacityBytes = size,
+                FreeBytes = size,
+            },
+        };
+        return d with
+        {
+            Style = PartitionStyle.Mbr, GptDiskId = null, UsableStartBytes = 0, UsableEndBytes = Math.Min(d.SizeBytes, Mbr2TiB),
+            Partitions = new[] { part },
+        };
+    }
+
     private static DiskInfo ApplySanitize(DiskInfo d, SanitizeDiskOp s, List<ValidationIssue> issues)
     {
         if (d.IsWindowsDisk || d.IsBootDisk) return Fail(issues, "Wipe.Error.SystemDisk", d);

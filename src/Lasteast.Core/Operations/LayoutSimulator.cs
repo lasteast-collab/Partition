@@ -73,6 +73,7 @@ public static partial class LayoutSimulator
         if (op is RepairBootOp repair) return ApplyRepairBoot(d, repair, issues);
         if (op is WipeOp { OffsetBytes: null } wipeDisk) return ApplyWipe(d, wipeDisk, issues);
         if (op is SanitizeDiskOp sanitize) return ApplySanitize(d, sanitize, issues);
+        if (op is WriteRescueMediaOp rescue) return ApplyRescueMedia(d, rescue, issues);
         if (op is ConvertDiskTypeOp diskType) return ApplyConvertDiskType(d, diskType, issues);
         if (op is RepairMbrOp mbr) return ApplyRepairMbr(d, mbr, issues);
 

@@ -129,7 +129,7 @@ public sealed class MainViewModel : ObservableObject
         _healthProvider = healthProvider;
         DismissAlertsCommand = new RelayCommand(() => { _dismissed.UnionWith(_alertIds); Alerts.Clear(); OnPropertyChanged(nameof(HasAlerts)); });
         NavItem? backupNav = null;
-        AccountPage = new AccountRecoveryPageViewModel(shell, () => SelectedNav = backupNav!);
+        AccountPage = new AccountRecoveryPageViewModel(shell, () => SelectedNav = backupNav!) { SystemInfo = systemInfo };
         NavItem? fileRecoveryNav = null;
         PartitionRecoveryPage = new PartitionRecoveryPageViewModel(Queue, diskReader, () => SelectedNav = PendingNav,
             src => { FileRecoveryPage.Show(src); SelectedNav = fileRecoveryNav!; });

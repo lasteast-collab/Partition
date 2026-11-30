@@ -6,6 +6,7 @@ using Lasteast.Core.Files;
 using Lasteast.Core.Logging;
 using Lasteast.Core.Models;
 using Lasteast.Core.Operations;
+using Lasteast.Core.Rescue;
 using Lasteast.Core.PartitionTables;
 using Lasteast.Core.RawDisk;
 using Lasteast.Core.Recovery;
@@ -253,6 +254,52 @@ internal sealed class ExtendedExecutor(IStorageInventoryProvider inventory, Stor
         foreach (var pf in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
             candidates.Add(Path.Combine(pf, "Windows Kits", "10", "Assessment and Deployment Kit", "Deployment Tools", "amd64", "BCDBoot", "bootsect.exe"));
         return candidates.FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>
+    /// Rescue USB: clear the disk, one active FAT32 partition, copy the WinPE media with read-back verification, write
+    /// the integrity manifest and check the whole media against it.
+    /// </summary>
+    public async Task WriteRescueMediaAsync(WriteRescueMediaOp r, DiskInfo disk, CancellationToken ct)
+    {
+        var media = r.MediaFolder;
+        if (!File.Exists(Path.Combine(media, "bootmgr")) || !File.Exists(Path.Combine(media, @"EFI\Boot\bootx64.efi")) || !File.Exists(Path.Combine(media, @"sources\boot.wim")))
+            throw new OperationFailedException("RescueUsb.Error.NoMedia", media);
+        var (files, bytes) = TreeCopier.Measure(media);
+        if ((ulong)bytes > WriteRescueMediaOp.PartitionSize(disk.SizeBytes)) throw new OperationFailedException("RescueUsb.Error.TooSmall");
+
+        var sizeMb = WriteRescueMediaOp.PartitionSize(disk.SizeBytes) >> 20;
+        var script = $"select disk {disk.Number}\nclean\nconvert mbr\ncreate partition primary size={sizeMb} offset=1024\n" +
+                     $"format fs=fat32 quick label={WriteRescueMediaOp.VolumeLabel}\nactive\nassign\nexit\n";
+        var (exit, output) = await Task.Run(() => Tool.Run("diskpart.exe", "", script), ct);
+        log.Info($"diskpart (rescue USB, disk {disk.Number}): exit {exit}\n{output}");
+        if (exit != 0) throw new OperationFailedException("RescueUsb.Error.Prepare", LastLines(output));
+
+        char? letter = null;
+        for (var i = 0; i < 20 && letter is null; i++)
+        {
+            await Task.Delay(1000, ct);
+            var inv = await inventory.GetInventoryAsync(ct);
+            letter = inv.Disks.FirstOrDefault(d => d.Number == disk.Number)?.Partitions.Select(p => p.Volume?.DriveLetter).FirstOrDefault(l => l is not null);
+        }
+        if (letter is null) throw new OperationFailedException("RescueUsb.Error.NoLetter");
+        var root = $"{letter}:\\";
+
+        var report = await Task.Run(() => TreeCopier.Copy(media, root, CopyProgress("Rescue media"), ct), ct);
+        if (!report.Ok) throw new OperationFailedException("RescueUsb.Error.Copy", string.Join("; ", report.Errors.Take(3).Select(e => $"{e.Path}: {e.Error}")));
+        log.Info($"Rescue media copied: {report.Files} files, {report.Bytes} bytes (source {files} files)");
+
+        if (FindBootsect() is { } bootsect)
+        {
+            var (bx, bo) = await Task.Run(() => Tool.Run(bootsect, $"/nt60 {letter}: /mbr"), ct);
+            log.Info($"bootsect /nt60 {letter}: /mbr: exit {bx}\n{bo}");
+        }
+        else log.Info("bootsect.exe not found: the Windows boot code written by diskpart and format is used for legacy BIOS start.");
+
+        await Task.Run(() => MediaManifest.Write(root, ct), ct);
+        var check = await Task.Run(() => MediaManifest.Verify(root, ct), ct);
+        log.Info($"Rescue media check: {check.Files} files, {check.Missing} missing, {check.Changed} changed");
+        if (!check.Ok) throw new OperationFailedException("RescueUsb.Error.Verify", string.Join(", ", check.Problems.Take(5)));
     }
 
     public Task RepairMbrAsync(RepairMbrOp r, DiskInfo disk) => Task.Run(() =>

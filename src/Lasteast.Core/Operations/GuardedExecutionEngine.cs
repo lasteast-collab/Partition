@@ -133,7 +133,8 @@ public sealed class GuardedExecutionEngine
             var now = live.Disks.FirstOrDefault(d => d.Number == n);
             if (planned is null || now is null) return Finish(false, "Exec.Error.DiskMissing", null, n);
             if (DiskFingerprint.Compute(planned) != DiskFingerprint.Compute(now)) return Finish(false, "Exec.Error.LayoutChanged", null, n);
-            if (!now.IsVirtual && !policy.AllowPhysicalDisks) return Finish(false, "Exec.Error.PhysicalPolicy", null, n);
+            if (!now.IsVirtual && !policy.AllowPhysicalDisks && !RescueMediaOnly(now, operations.Where(o => o.DiskNumber == n)))
+                return Finish(false, "Exec.Error.PhysicalPolicy", null, n);
             var sim = LayoutSimulator.Simulate(now, operations.Where(o => o.DiskNumber == n).ToList(), LettersElsewhere(live, n, operations), Lookup(live));
             if (!sim.IsValid) return Finish(false, "Exec.Error.Invalid", string.Join(", ", sim.AllIssues.Where(x => x.IsError).Select(x => x.Key)), n);
         }
@@ -198,7 +199,7 @@ public sealed class GuardedExecutionEngine
             // Re-read and verify before doing anything else. After raw table writes Windows publishes the new layout
             // asynchronously, so those are re-read a few times before a mismatch counts.
             bool raw = op is ConvertStyleOp or MovePartitionOp or CloneDiskOp or RecoverPartitionOp or RestoreTableOp or InitializeDiskOp or RepairBootSectorOp
-                or CopyPartitionOp or WipeOp or SanitizeDiskOp or RepairFileSystemOp or ConvertFileSystemOp or ReformatKeepingFilesOp or ConvertDiskTypeOp or ConvertPartitionKindOp or RepairMbrOp;
+                or CopyPartitionOp or WipeOp or SanitizeDiskOp or RepairFileSystemOp or ConvertFileSystemOp or ReformatKeepingFilesOp or ConvertDiskTypeOp or ConvertPartitionKindOp or RepairMbrOp or WriteRescueMediaOp;
             DiskInfo? after = null;
             string? mismatch = null;
             for (int attempt = 0; ; attempt++)
@@ -212,7 +213,7 @@ public sealed class GuardedExecutionEngine
                 await Task.Delay(1000, CancellationToken.None);
             }
             bool rewritesTable = op is ConvertStyleOp or CloneDiskOp or RecoverPartitionOp or RestoreTableOp or InitializeDiskOp
-                or WipeOp { OffsetBytes: null } or SanitizeDiskOp or ConvertDiskTypeOp or ConvertPartitionKindOp or CopyPartitionOp;
+                or WipeOp { OffsetBytes: null } or SanitizeDiskOp or ConvertDiskTypeOp or ConvertPartitionKindOp or CopyPartitionOp or WriteRescueMediaOp;
             if (after is null || (rewritesTable
                     ? DiskFingerprint.Hardware(after) != DiskFingerprint.Hardware(disk)
                     : DiskFingerprint.Identity(after) != DiskFingerprint.Identity(disk)))
@@ -248,6 +249,13 @@ public sealed class GuardedExecutionEngine
     /// first mismatch, or null. Sizes may differ by up to 1 MiB (Windows rounds to its own granularity).
     /// </summary>
     private static IEnumerable<PartitionInfo> Real(DiskInfo d) => d.Partitions.Where(p => p.Role != PartitionRole.MbrExtended);
+
+    /// <summary>
+    /// Writing rescue media is allowed on a physical disk without the "physical disks" setting, but only when every step
+    /// on that disk is rescue-media writing and the disk is an external USB / removable disk that is not the system disk.
+    /// </summary>
+    public static bool RescueMediaOnly(DiskInfo disk, IEnumerable<DiskOperation> ops) =>
+        ops.All(o => o is WriteRescueMediaOp) && (disk.Bus == BusKind.Usb || disk.IsRemovable) && !disk.IsWindowsDisk && !disk.IsBootDisk;
 
     public static string? Verify(DiskOperation op, DiskInfo expected, DiskInfo actual)
     {
@@ -310,6 +318,14 @@ public sealed class GuardedExecutionEngine
                 var want = At(expected, cp.DestOffsetBytes)?.Volume?.FileSystem;
                 if (!string.Equals(p.Volume?.FileSystem, want, StringComparison.OrdinalIgnoreCase)) return $"copy reads as {p.Volume?.FileSystem ?? "RAW"}, expected {want}";
                 break;
+            }
+            case WriteRescueMediaOp:
+            {
+                var p = Real(actual).ToList();
+                if (actual.Style != PartitionStyle.Mbr || p.Count != 1) return $"expected one partition on an MBR disk, found {p.Count} ({actual.Style})";
+                if (p[0].MbrActive != true) return "rescue partition is not active";
+                if (!string.Equals(p[0].Volume?.FileSystem, "FAT32", StringComparison.OrdinalIgnoreCase)) return $"rescue partition reads as {p[0].Volume?.FileSystem ?? "RAW"}";
+                return null;
             }
             case WipeOp { OffsetBytes: null }:
             case SanitizeDiskOp:

@@ -10,7 +10,8 @@ namespace Lasteast.Core.Operations;
 /// </summary>
 public static class OperationParser
 {
-    public static readonly IReadOnlyList<string> Kinds = new[] { "create", "delete", "format", "resize", "label", "letter", "move", "convert", "initialize", "repair-boot-sector" };
+    public static readonly IReadOnlyList<string> Kinds = new[] { "create", "delete", "format", "resize", "label", "letter", "move", "convert", "initialize", "repair-boot-sector",
+        "clone", "wipe", "check", "convert-fs", "active" };
 
     public static ulong ParseSize(string s)
     {
@@ -50,6 +51,21 @@ public static class OperationParser
                 var f when f.Equals("exfat", StringComparison.OrdinalIgnoreCase) => "exFAT",
                 var f => f,
             }),
+            "clone" => new CloneDiskOp(disk, int.TryParse(Req("source"), out var src) ? src : throw new FormatException("source must be a disk number"),
+                (Opt("mode") ?? "used").ToLowerInvariant() switch
+                {
+                    "used" => Lasteast.Core.RawDisk.CloneMode.UsedSpace,
+                    "sector" or "sector-by-sector" => Lasteast.Core.RawDisk.CloneMode.SectorBySector,
+                    _ => throw new FormatException("mode must be used or sector"),
+                }, NewIdentifiers: Opt("ids")?.Equals("new", StringComparison.OrdinalIgnoreCase) == true, Verify: Opt("verify")?.ToLowerInvariant() is not ("no" or "false")),
+            "wipe" => new WipeOp(disk, Opt("offset") is { } wo ? ParseSize(wo) : null, (Opt("method") ?? "zeros").ToLowerInvariant() switch
+            {
+                "zeros" => WipeMethod.Zeros, "random" => WipeMethod.Random, "3pass" or "three-pass" => WipeMethod.ThreePass,
+                _ => throw new FormatException("method must be zeros, random or 3pass"),
+            }, Verify: Opt("verify")?.ToLowerInvariant() is not ("no" or "false")),
+            "check" => new RepairFileSystemOp(disk, ParseSize(Req("offset"))),
+            "convert-fs" => new ConvertFileSystemOp(disk, ParseSize(Req("offset")), "NTFS"),
+            "active" => new SetActiveOp(disk, ParseSize(Req("offset"))),
             _ => throw new FormatException($"unknown operation '{kind}' (use: {string.Join(", ", Kinds)})"),
         };
     }

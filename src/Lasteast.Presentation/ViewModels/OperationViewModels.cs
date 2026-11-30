@@ -52,6 +52,7 @@ public static class OperationText
             WipeOp { OffsetBytes: { } wo } w => Loc.Instance.Format("OpText.WipePartition", Target(wo), disk, L("Wipe.Method." + w.Method)),
             WipeOp w => Loc.Instance.Format("OpText.WipeDisk", disk, L("Wipe.Method." + w.Method)),
             SanitizeDiskOp => Loc.Instance.Format("OpText.Sanitize", disk),
+            WriteRescueMediaOp => Loc.Instance.Format("OpText.RescueMedia", disk),
             RepairFileSystemOp rf => Loc.Instance.Format("OpText.RepairFs", Target(rf.OffsetBytes), disk),
             ConvertFileSystemOp cv => Loc.Instance.Format("OpText.ConvertFs", Target(cv.OffsetBytes), cv.TargetFileSystem, disk),
             ReformatKeepingFilesOp rk => Loc.Instance.Format("OpText.Reformat", Target(rk.OffsetBytes), rk.FileSystem,
@@ -450,7 +451,8 @@ public sealed class PendingPageViewModel : PageViewModel
             if (!_queue.IsValid) return L("Pending.Block.Invalid");
             if (!_privileges.IsElevated) return L("Exec.Error.NotElevated");
             var physical = _queue.Items.Select(o => o.DiskNumber).Distinct()
-                .Select(n => _queue.BaseInventory?.Disks.FirstOrDefault(d => d.Number == n)).OfType<DiskInfo>().Where(d => !d.IsVirtual).ToList();
+                .Select(n => _queue.BaseInventory?.Disks.FirstOrDefault(d => d.Number == n)).OfType<DiskInfo>().Where(d => !d.IsVirtual)
+                .Where(d => !GuardedExecutionEngine.RescueMediaOnly(d, _queue.Items.Where(o => o.DiskNumber == d.Number))).ToList();
             if (physical.Count > 0 && !_settings.AllowPhysicalDiskOperations)
                 return Loc.Instance.Format("Exec.Error.PhysicalPolicy", physical[0].Number);
             if (_engine is null) return L("Pending.Block.NoEngine");

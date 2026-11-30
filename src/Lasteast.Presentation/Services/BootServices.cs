@@ -13,5 +13,6 @@ public sealed class NullBootTools : IBootTools
 public sealed class NullRescueMediaBuilder : IRescueMediaBuilder
 {
     public AdkStatus Detect() => new(false, false, null, null);
-    public Task<string> BuildIsoAsync(string isoPath, IProgress<string> log, CancellationToken ct) => throw new InvalidOperationException("not available");
+    public Task<string> BuildIsoAsync(string isoPath, RescueMediaOptions options, IProgress<string> log, CancellationToken ct) => throw new InvalidOperationException("not available");
+    public Task<string> BuildMediaFolderAsync(string folder, RescueMediaOptions options, IProgress<string> log, CancellationToken ct) => throw new InvalidOperationException("not available");
 }

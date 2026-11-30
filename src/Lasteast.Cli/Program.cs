@@ -29,7 +29,7 @@ using Lasteast.Storage.Windows.Operations;
 return await Cli.Main(args);
 
 [SupportedOSPlatform("windows")]
-internal static class Cli
+internal static partial class Cli
 {
     private static readonly CultureInfo C = CultureInfo.CurrentCulture;
 
@@ -320,16 +320,22 @@ internal static class Cli
         if (!sim.IsValid) return 1;
         if (!args.Contains("--apply")) { Console.WriteLine("Dry run: nothing was changed. Add --apply --confirm APPLY to perform it."); return 0; }
 
+        return await Apply(new[] { op }, inv, args.Contains("--allow-physical"), Opt(args, "--confirm") ?? "") ? 0 : 1;
+    }
+
+    /// <summary>Runs operations through the same guarded engine as the app (checks, table backup, verification).</summary>
+    private static async Task<bool> Apply(IReadOnlyList<Lasteast.Core.Operations.DiskOperation> ops, StorageInventory inv, bool allowPhysical, string confirm)
+    {
         var log = new Lasteast.Core.Logging.FileLog(Lasteast.Core.AppPaths.Logs);
         var priv = new WindowsPrivilegeService();
         var provider = new WindowsStorageInventoryProvider(log, priv);
         var engine = new Lasteast.Core.Operations.GuardedExecutionEngine(provider, new WindowsOperationExecutor(provider, log), new PartitionTableBackupService(), priv,
             new Lasteast.Core.Operations.JsonlOperationHistory(Lasteast.Core.AppPaths.History), log);
-        var report = await engine.ExecuteAsync(new[] { op }, inv, new Lasteast.Core.Operations.ExecutionPolicy(args.Contains("--allow-physical")), Opt(args, "--confirm") ?? "",
+        var report = await engine.ExecuteAsync(ops, inv, new Lasteast.Core.Operations.ExecutionPolicy(allowPhysical), confirm,
             new Progress<Lasteast.Core.Operations.ExecutionProgress>(e => Console.WriteLine($"  {e.State}: {e.Operation}")));
         foreach (var b in report.Backups) Console.WriteLine($"  partition table backup: {b.Folder}");
         Console.WriteLine(report.Succeeded ? "Done." : $"Not done: {Loc.Instance.Format(report.FailureKey ?? "", report.FailureArgs)} {report.FailureDetail}" + (report.NothingWritten ? " (nothing was written)" : ""));
-        return report.Succeeded ? 0 : 1;
+        return report.Succeeded;
     }
 
     private static async Task<int> Report(string[] args)
@@ -390,78 +396,6 @@ internal static class Cli
     {
         Console.Write(prompt);
         return Console.ReadLine()?.Trim() ?? "";
-    }
-
-    private static async Task<int> Rescue()
-    {
-        Console.WriteLine("==============================================");
-        Console.WriteLine("  Lasteast Rescue Boot");
-        Console.WriteLine("  Nothing is changed without your confirmation.");
-        Console.WriteLine("==============================================");
-        while (true)
-        {
-            Console.WriteLine();
-            Console.WriteLine("  1  Show disks and partitions");
-            Console.WriteLine("  2  Find lost partitions");
-            Console.WriteLine("  3  Recover deleted files to another disk");
-            Console.WriteLine("  4  Copy folders to another disk (backup)");
-            Console.WriteLine("  5  Rebuild boot files of an installed Windows");
-            Console.WriteLine("  6  Can't sign in to Windows? (guidance)");
-            Console.WriteLine("  7  Command prompt");
-            Console.WriteLine("  8  Restart     9  Shut down     0  Exit menu");
-            var choice = Ask("> ");
-            try
-            {
-                switch (choice)
-                {
-                    case "1": PrintInventory(await Inv()); break;
-                    case "2":
-                    {
-                        var disk = await PickDisk();
-                        if (disk is null) break;
-                        var found = FindLost(disk, Confirm("Deep scan (every sector, slow)? (y/N) "));
-                        if (found.Count == 0) Console.WriteLine("  No lost partitions found.");
-                        foreach (var f in found) Console.WriteLine($"  {f.FileSystem} at {f.OffsetBytes}, {ByteSize.Format(f.SizeBytes, C)}, confidence {f.Confidence}");
-                        Console.WriteLine("  To get files back without changing the disk, use option 3 with these numbers.");
-                        Console.WriteLine("  Restoring the partition itself is done in the Lasteast Partition app.");
-                        break;
-                    }
-                    case "3":
-                    {
-                        var inv = await Inv();
-                        var disk = await PickDisk();
-                        if (disk is null) break;
-                        var vols = disk.Partitions.Where(p => p.Volume?.FileSystem is "NTFS" or "FAT32" || p.Volume is null).ToList();
-                        for (int i = 0; i < vols.Count; i++)
-                            Console.WriteLine($"  {i + 1}  @{vols[i].OffsetBytes}  {ByteSize.Format(vols[i].SizeBytes, C)}  {vols[i].Volume?.FileSystem ?? "?"}  {vols[i].Volume?.Label}");
-                        Console.WriteLine("  (or type: <offset> <size> for a lost partition)");
-                        var sel = Ask("Volume: ").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                        ulong off, size;
-                        if (sel.Length == 2 && ulong.TryParse(sel[0], out off) && ulong.TryParse(sel[1], out size)) { }
-                        else if (sel.Length == 1 && int.TryParse(sel[0], out var k) && k >= 1 && k <= vols.Count) { off = vols[k - 1].OffsetBytes; size = vols[k - 1].SizeBytes; }
-                        else break;
-                        var to = Ask("Copy to folder on ANOTHER disk (e.g. E:\\Recovered): ");
-                        if (to.Length == 0) break;
-                        RecoverFiles(inv, disk, off, size, to, Confirm("Also copy files that were not deleted? (y/N) "), interactive: true);
-                        break;
-                    }
-                    case "4":
-                    {
-                        var src = Ask("Folders to copy (separate with ;), e.g. C:\\Users\\Anna: ").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                        var to = Ask("Copy to folder on ANOTHER disk: ");
-                        if (src.Length > 0 && to.Length > 0) RunBackup(src, to, verify: true);
-                        break;
-                    }
-                    case "5": await RepairBoot(); break;
-                    case "6": AccountHelp(); break;
-                    case "7": System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false })?.WaitForExit(); break;
-                    case "8": System.Diagnostics.Process.Start("wpeutil", "reboot"); return 0;
-                    case "9": System.Diagnostics.Process.Start("wpeutil", "shutdown"); return 0;
-                    case "0": return 0;
-                }
-            }
-            catch (Exception ex) { Console.WriteLine("  Error: " + ex.Message); }
-        }
     }
 
     private static async Task<DiskInfo?> PickDisk()

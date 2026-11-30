@@ -42,10 +42,43 @@ public static class EspAnalyzer
 
 public sealed record AdkStatus(bool AdkInstalled, bool WinPeInstalled, string? KitsRoot, string? RescuePayload);
 
-/// <summary>Builds the Lasteast Rescue Boot ISO from the user's own Windows ADK + WinPE add-on (licensed by Microsoft to them).</summary>
+/// <summary>Module 39 §1 — what goes into the rescue environment.</summary>
+public enum RescueLevel { Standard, Advanced, Full, Custom }
+
+public sealed record RescueMediaOptions(RescueLevel Level, IReadOnlyList<string>? Components = null);
+
+/// <summary>Windows PE optional components (from the user's ADK) per rescue level.</summary>
+public static class RescueComponents
+{
+    /// <summary>Disk management (WMI / Storage WMI), BitLocker unlock with the owner's key, file recovery API.</summary>
+    public static readonly IReadOnlyList<string> Standard = new[] { "WinPE-WMI", "WinPE-StorageWMI", "WinPE-SecureStartup", "WinPE-FMAPI", "WinPE-EnhancedStorage" };
+    /// <summary>+ scripting, .NET, PowerShell and DISM cmdlets for technicians.</summary>
+    public static readonly IReadOnlyList<string> Advanced = Standard.Concat(new[] { "WinPE-Scripting", "WinPE-NetFx", "WinPE-PowerShell", "WinPE-DismCmdlets" }).ToList();
+    /// <summary>+ wired network (backup to network storage) and Windows RE configuration tools.</summary>
+    public static readonly IReadOnlyList<string> Full = Advanced.Concat(new[] { "WinPE-Dot3Svc", "WinPE-WinReCfg", "WinPE-HTA" }).ToList();
+    public static IReadOnlyList<string> All => Full;
+
+    /// <summary>Components in dependency order (WMI and NetFx before what needs them). Custom always keeps the Standard base.</summary>
+    public static IReadOnlyList<string> For(RescueMediaOptions o)
+    {
+        var chosen = o.Level switch
+        {
+            RescueLevel.Advanced => Advanced,
+            RescueLevel.Full => Full,
+            RescueLevel.Custom => Standard.Concat(o.Components ?? Array.Empty<string>()).ToList(),
+            _ => Standard,
+        };
+        return Full.Where(c => chosen.Contains(c, StringComparer.OrdinalIgnoreCase)).ToList();
+    }
+}
+
+/// <summary>Builds the Lasteast Rescue Boot media from the user's own Windows ADK + WinPE add-on (licensed by Microsoft to them).</summary>
 public interface IRescueMediaBuilder
 {
     AdkStatus Detect();
-    Task<string> BuildIsoAsync(string isoPath, IProgress<string> log, CancellationToken ct);
+    /// <summary>A bootable ISO (UEFI and legacy BIOS).</summary>
+    Task<string> BuildIsoAsync(string isoPath, RescueMediaOptions options, IProgress<string> log, CancellationToken ct);
+    /// <summary>The media files (for writing to a USB disk), with an integrity manifest.</summary>
+    Task<string> BuildMediaFolderAsync(string folder, RescueMediaOptions options, IProgress<string> log, CancellationToken ct);
 }
 
