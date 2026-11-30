@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-preview.3
 
 **Lasteast Rescue Boot (Module 39)**
 - Create Rescue Boot USB: pick a USB flash drive or external SSD (internal disks are never offered), choose Standard,
