@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+**Lasteast Rescue Boot (Module 39)**
+- Create Rescue Boot USB: pick a USB flash drive or external SSD (internal disks are never offered), choose Standard,
+  Advanced, Full or Custom, and the media is built from your Windows ADK and written through the pending list like any
+  change — one active FAT32 partition that starts on UEFI (Secure Boot on) and legacy BIOS PCs, every file read back
+  and checked against a SHA-256 manifest. The rescue menu can re-check the media at any time (V).
+- The rescue menu now has the twelve sections of the spec: disk & partition manager, account recovery, boot repair,
+  clone, partition recovery, file recovery, backup (size estimate, space check, report), disk health, surface scan,
+  secure wipe, virtual disks, restart.
+- Windows detection (XP to 11) on every drive: version, edition, boot mode, computer name, domain, user profiles and
+  damaged installations. Only the SOFTWARE and SYSTEM hives are read.
+- Account recovery wizard: pick the installation and the account; it tells local, Microsoft, work/school and domain
+  accounts apart and shows only the supported methods, with what each one affects. Compatibility table XP – 11.
+
+**Technician & settings**
+- Saved workflows: save the pending list to a file and load it on another PC — every step is simulated again and
+  disks that differ are reported before anything is added.
+- Clone one master disk to several disks in sequence.
+- PDF reports (all seven languages, right-to-left included).
+- Settings: start with Windows, Windows notifications for monitor alerts, log retention, report privacy, and an
+  optional update check against GitHub releases (off by default; nothing is downloaded automatically).
+
+**Cleanup & files**
+- Browser caches (Chrome, Edge, Firefox — refused while the browser is open), Windows logs, old downloads, and
+  Windows Update component cleanup with DISM.
+- Copy or move folders between disks with verification; originals go to the Recycle Bin only after every copy checks out.
+
+**Recovery, cloning, performance**
+- File preview (text, pictures, hex) straight from the scanned volume, in memory only; export of the found-file list;
+  a CSV report is written next to recovered files.
+- Clone to a smaller disk: "Prepare the source to fit" shrinks one NTFS partition and moves the ones after it.
+- Performance Lab: queue-depth 32 random reads, latency median / 99th percentile / worst, and a history that compares
+  each run with the previous one.
+- RAID awareness: controller volumes, Storage Spaces, dynamic disks and Linux RAID members are marked, and changing an
+  array member asks for care first.
+
+**Accessibility**
+- High-contrast themes, visible focus ring on accent buttons, names for icon-only buttons and unlabeled inputs.
+
 **Recovery**
 - File Recovery reads volumes whose start is damaged through the file system's backup boot sector — in memory only,
   nothing is written — so files can be copied off with their names before any repair. "Copy files…" on unreadable

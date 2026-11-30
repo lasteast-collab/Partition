@@ -57,7 +57,7 @@
                                                 <Button Style="{StaticResource Button.Accent}" Padding="10,4" Margin="0,0,8,0" Content="{ui:Tr Acc.BackupFirst}"
                                                         Command="{Binding DataContext.OpenBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                         Visibility="{Binding NeedsBackupFirst, Converter={StaticResource BoolToVis}}" />
-                                                <Button Style="{StaticResource Button.Outline}" Padding="10,4" Content="{Binding Link}" ToolTip="{ui:Tr Acc.CopyLink}"
+                                                <Button Style="{StaticResource Button.Outline}" Padding="10,4" Content="{Binding Link}" ToolTip="{ui:Tr Acc.CopyLink}" AutomationProperties.Name="{ui:Tr Acc.CopyLink}"
                                                         Command="{Binding DataContext.CopyLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Link}"
                                                         Visibility="{Binding Link, Converter={StaticResource BoolToVis}}" />
                                             </StackPanel>
@@ -97,7 +97,7 @@
                                 <TextBlock Text="{Binding Steps}" TextWrapping="Wrap" />
                                 <Button Style="{StaticResource Button.Outline}" Margin="0,8,0,0" HorizontalAlignment="Left" Padding="10,4"
                                         Content="{Binding Link}" Command="{Binding DataContext.CopyLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Link}"
-                                        Visibility="{Binding Link, Converter={StaticResource BoolToVis}}" ToolTip="{ui:Tr Acc.CopyLink}" />
+                                        Visibility="{Binding Link, Converter={StaticResource BoolToVis}}" ToolTip="{ui:Tr Acc.CopyLink}" AutomationProperties.Name="{ui:Tr Acc.CopyLink}" />
                             </StackPanel>
                         </Expander>
                     </DataTemplate>

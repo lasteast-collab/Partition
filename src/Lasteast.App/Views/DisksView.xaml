@@ -19,7 +19,7 @@
             <TextBlock Text="{ui:Tr Disks.Subtitle}" Style="{StaticResource Text.Muted}" FontSize="13" />
         </StackPanel>
 
-        <ListBox Grid.Row="1" ItemsSource="{Binding Disks}" SelectedItem="{Binding SelectedDisk}"
+        <ListBox Grid.Row="1" ItemsSource="{Binding Disks}" SelectedItem="{Binding SelectedDisk}" AutomationProperties.Name="{ui:Tr Nav.AllDisks}"
                  Style="{StaticResource ListBox.Cards}" ItemContainerStyle="{StaticResource ListBoxItem.Card}">
             <ListBox.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:DiskViewModel}">

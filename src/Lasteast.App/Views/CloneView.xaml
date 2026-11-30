@@ -89,6 +89,11 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <StackPanel Visibility="{Binding HasFitText, Converter={StaticResource BoolToVis}}" Margin="0,8,0,0">
+                        <TextBlock Text="{Binding FitText}" TextWrapping="Wrap" />
+                        <Button Style="{StaticResource Button.Outline}" Command="{Binding FitCommand}" Content="{ui:Tr Clone.FitButton}" Padding="12,6" HorizontalAlignment="Left" Margin="0,6,0,0"
+                                Visibility="{Binding CanFit, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

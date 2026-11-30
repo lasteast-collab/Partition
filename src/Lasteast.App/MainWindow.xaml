@@ -106,7 +106,7 @@
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Pending operations: opens the preview / confirmation page -->
                     <Button Style="{StaticResource Button.Outline}" Margin="0,0,8,0" Command="{Binding OpenPendingCommand}"
-                            ToolTipService.ShowOnDisabled="True" ToolTip="{ui:Tr Top.QueueTooltip}">
+                            ToolTipService.ShowOnDisabled="True" ToolTip="{ui:Tr Top.QueueTooltip}" AutomationProperties.Name="{ui:Tr Top.QueueTooltip}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Text.Icon}" Text="&#xE8FB;" Margin="0,0,6,0" FontSize="14" />
                             <TextBlock Text="{Binding ApplyText}" />
@@ -114,14 +114,14 @@
                     </Button>
                     <Button Style="{StaticResource Button.Outline}" Margin="0,0,8,0" Command="{Binding RestartElevatedCommand}"
                             Visibility="{Binding IsElevated, Converter={StaticResource InvBoolToVis}}"
-                            ToolTip="{ui:Tr Top.ElevateTooltip}">
+                            ToolTip="{ui:Tr Top.ElevateTooltip}" AutomationProperties.Name="{ui:Tr Top.ElevateTooltip}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Text.Icon}" Text="&#xE7EF;" Margin="0,0,6,0" FontSize="14"
                                        Foreground="{DynamicResource Brush.Brand.Orange}" />
                             <TextBlock Text="{ui:Tr Top.RunAsAdmin}" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource Button.Accent}" Command="{Binding RefreshCommand}" ToolTip="F5">
+                    <Button Style="{StaticResource Button.Accent}" Command="{Binding RefreshCommand}" ToolTip="F5" AutomationProperties.Name="{ui:Tr Top.Refresh}" AutomationProperties.AcceleratorKey="F5">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Text.Icon}" Text="&#xE72C;" Margin="0,0,6,0" FontSize="14" />
                             <TextBlock Text="{ui:Tr Top.Refresh}" />

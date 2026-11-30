@@ -156,6 +156,8 @@ public sealed class DiskViewModel : ObservableObject
         if (disk.IsExternal) badges.Add(new(L("Badge.Removable"), "Removable"));
         if (disk.IsVirtual) badges.Add(new(L("Badge.Virtual"), "Virtual"));
         if (disk.IsDynamic) badges.Add(new(L("Badge.Dynamic"), "Dynamic"));
+        if (disk.Bus is BusKind.Raid or BusKind.Spaces || RaidDetection.IsArrayMember(disk) && !disk.IsDynamic)
+            badges.Add(new(L(disk.Bus switch { BusKind.Raid => "Badge.RaidVolume", BusKind.Spaces => "Badge.Space", _ => "Badge.ArrayMember" }), "Dynamic"));
         if (problems.Count > 0) badges.Add(new(L("Badge.LayoutProblem"), "Problem"));
         Badges = badges;
 

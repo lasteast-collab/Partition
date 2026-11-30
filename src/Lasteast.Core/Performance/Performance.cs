@@ -5,7 +5,54 @@ using Lasteast.Core.RawDisk;
 namespace Lasteast.Core.Performance;
 
 public sealed record BenchmarkResult(double SeqWriteMBps, double SeqReadMBps, double Rnd4kReadIops, double Rnd4kWriteIops,
-    double Rnd4kReadLatencyMs, double Rnd4kWriteLatencyMs, long TestFileBytes, bool CacheBypassed);
+    double Rnd4kReadLatencyMs, double Rnd4kWriteLatencyMs, long TestFileBytes, bool CacheBypassed)
+{
+    /// <summary>Random 4 KiB reads with <see cref="QueueDepth"/> requests in flight (separate handles, one per worker).</summary>
+    public double Rnd4kReadIopsQd { get; init; }
+    public int QueueDepth { get; init; }
+    /// <summary>Latency distribution of the queue-depth-1 random reads.</summary>
+    public double ReadLatencyP50Ms { get; init; }
+    public double ReadLatencyP99Ms { get; init; }
+    public double ReadLatencyMaxMs { get; init; }
+}
+
+/// <summary>One saved benchmark (Performance Lab history).</summary>
+public sealed record BenchmarkEntry(DateTimeOffset When, string Volume, string? DiskModel, BenchmarkResult Result);
+
+/// <summary>Benchmark history kept as JSON lines, newest last; capped so it never grows without bound.</summary>
+public static class BenchmarkHistory
+{
+    public const int Keep = 200;
+
+    public static void Append(string path, BenchmarkEntry e)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var lines = File.Exists(path) ? File.ReadAllLines(path).ToList() : new List<string>();
+        lines.Add(System.Text.Json.JsonSerializer.Serialize(e));
+        File.WriteAllLines(path, lines.Skip(Math.Max(0, lines.Count - Keep)));
+    }
+
+    public static IReadOnlyList<BenchmarkEntry> Load(string path)
+    {
+        if (!File.Exists(path)) return Array.Empty<BenchmarkEntry>();
+        var list = new List<BenchmarkEntry>();
+        foreach (var l in File.ReadLines(path))
+            try { if (System.Text.Json.JsonSerializer.Deserialize<BenchmarkEntry>(l) is { } e) list.Add(e); }
+            catch (System.Text.Json.JsonException) { }
+        return list;
+    }
+
+    /// <summary>Percentage change of a value against the previous run of the same volume (null without one).</summary>
+    public static double? Change(double now, double? before) => before is > 0 ? (now - before.Value) / before.Value * 100 : null;
+
+    /// <summary>The value at a percentile (0–100) of sorted samples, nearest-rank.</summary>
+    public static double Percentile(IReadOnlyList<double> sorted, double p)
+    {
+        if (sorted.Count == 0) return 0;
+        var rank = (int)Math.Ceiling(p / 100 * sorted.Count);
+        return sorted[Math.Clamp(rank - 1, 0, sorted.Count - 1)];
+    }
+}
 
 public sealed record BenchmarkProgress(string Phase, double Fraction);
 
@@ -19,7 +66,7 @@ public static class Benchmark
     private const FileOptions NoBuffering = (FileOptions)0x20000000;
 
     public static unsafe BenchmarkResult Run(string folder, long fileBytes, TimeSpan randomDuration, bool bypassCache,
-        IProgress<BenchmarkProgress>? progress, CancellationToken ct)
+        IProgress<BenchmarkProgress>? progress, CancellationToken ct, int queueDepth = 32)
     {
         const int Block = 1024 * 1024, Small = 4096;
         fileBytes = Math.Max(Block * 16L, fileBytes / Block * Block);
@@ -30,7 +77,8 @@ public static class Benchmark
         {
             var buf = new Span<byte>(mem, Block);
             Random.Shared.NextBytes(buf); // incompressible
-            double seqW, seqR, rr, rw, rrl, rwl;
+            double seqW, seqR, rr, rw, rrl, rwl, qd = 0;
+            var samples = new List<double>(1 << 16);
             using (var h = File.OpenHandle(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, options, fileBytes))
             {
                 var sw = Stopwatch.StartNew();
@@ -65,8 +113,10 @@ public static class Benchmark
                     {
                         ct.ThrowIfCancellationRequested();
                         long off = rng.NextInt64(blocks) * Small;
+                        var t0 = Stopwatch.GetTimestamp();
                         if (read) RandomAccess.Read(h, new Span<byte>(mem, Small), off);
                         else RandomAccess.Write(h, new ReadOnlySpan<byte>(mem, Small), off);
+                        if (read && samples.Count < 1 << 20) samples.Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
                         n++;
                         if ((n & 255) == 0) progress?.Report(new(read ? "RandRead" : "RandWrite", t.Elapsed / randomDuration));
                     }
@@ -75,8 +125,40 @@ public static class Benchmark
                     return (n / secs, secs * 1000 / Math.Max(1, n));
                 }
             }
+            // Queue depth: synchronous handles serialize their requests, so each worker gets its own handle.
+            if (queueDepth > 1)
+            {
+                long total = 0;
+                var t = Stopwatch.StartNew();
+                Parallel.For(0, queueDepth, new ParallelOptions { MaxDegreeOfParallelism = queueDepth, CancellationToken = ct }, w =>
+                {
+                    byte* m = (byte*)NativeMemory.AlignedAlloc(Small, 4096);
+                    try
+                    {
+                        using var h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, options);
+                        var rng = new Random(1000 + w);
+                        long blocks = fileBytes / Small, n = 0;
+                        while (t.Elapsed < randomDuration)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            RandomAccess.Read(h, new Span<byte>(m, Small), rng.NextInt64(blocks) * Small);
+                            n++;
+                            if (w == 0 && (n & 255) == 0) progress?.Report(new("RandReadQd", t.Elapsed / randomDuration));
+                        }
+                        Interlocked.Add(ref total, n);
+                    }
+                    finally { NativeMemory.AlignedFree(m); }
+                });
+                qd = total / t.Elapsed.TotalSeconds;
+            }
+            samples.Sort();
             progress?.Report(new("Done", 1));
-            return new BenchmarkResult(seqW, seqR, rr, rw, rrl, rwl, fileBytes, bypassCache);
+            return new BenchmarkResult(seqW, seqR, rr, rw, rrl, rwl, fileBytes, bypassCache)
+            {
+                Rnd4kReadIopsQd = qd, QueueDepth = queueDepth > 1 ? queueDepth : 1,
+                ReadLatencyP50Ms = BenchmarkHistory.Percentile(samples, 50), ReadLatencyP99Ms = BenchmarkHistory.Percentile(samples, 99),
+                ReadLatencyMaxMs = samples.Count > 0 ? samples[^1] : 0,
+            };
         }
         finally
         {

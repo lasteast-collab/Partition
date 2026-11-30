@@ -141,6 +141,18 @@ public sealed record VolumeChoice(char Letter, string Title)
 public sealed record SurfaceCell(string Kind);
 
 /// <summary>Performance lab: volume benchmark and read-only disk surface test.</summary>
+public sealed class BenchmarkRow
+{
+    public BenchmarkRow(BenchmarkEntry e)
+    {
+        Entry = e;
+        Text = $"{e.When.LocalDateTime:g}  {e.Volume} {e.DiskModel}  ·  {e.Result.SeqReadMBps:0} / {e.Result.SeqWriteMBps:0} MB/s  ·  4K {e.Result.Rnd4kReadIops:0} / {e.Result.Rnd4kWriteIops:0} IOPS"
+               + (e.Result.QueueDepth > 1 ? $"  ·  QD{e.Result.QueueDepth} {e.Result.Rnd4kReadIopsQd:0}" : "");
+    }
+    public BenchmarkEntry Entry { get; }
+    public string Text { get; }
+}
+
 public sealed class PerformanceLabPageViewModel : PageViewModel
 {
     private readonly DiskReader? _reader;
@@ -195,11 +207,37 @@ public sealed class PerformanceLabPageViewModel : PageViewModel
         try
         {
             var r = await Task.Run(() => Benchmark.Run(root, bytes, TimeSpan.FromSeconds(5), OperatingSystem.IsWindows(), progress, _cts.Token));
+            var model = _inv?.Disks.FirstOrDefault(d => d.Partitions.Any(p => p.Volume?.DriveLetter == _volume.Letter))?.Model;
+            var previous = History.Where(h => h.Entry.Volume == root && h.Entry.DiskModel == model).Select(h => h.Entry).LastOrDefault();
             BenchText = Loc.Instance.Format("Perf.Result", r.SeqReadMBps.ToString("0"), r.SeqWriteMBps.ToString("0"),
-                r.Rnd4kReadIops.ToString("0"), r.Rnd4kWriteIops.ToString("0"), r.Rnd4kReadLatencyMs.ToString("0.00"), r.Rnd4kWriteLatencyMs.ToString("0.00"));
+                r.Rnd4kReadIops.ToString("0"), r.Rnd4kWriteIops.ToString("0"), r.Rnd4kReadLatencyMs.ToString("0.00"), r.Rnd4kWriteLatencyMs.ToString("0.00"))
+                + "\n" + Loc.Instance.Format("Perf.ResultQd", r.QueueDepth, r.Rnd4kReadIopsQd.ToString("0"),
+                    r.ReadLatencyP50Ms.ToString("0.00"), r.ReadLatencyP99Ms.ToString("0.00"), r.ReadLatencyMaxMs.ToString("0.0"))
+                + (previous is null ? "" : "\n" + Loc.Instance.Format("Perf.VsPrevious", previous.When.LocalDateTime.ToString("g"),
+                    Delta(r.SeqReadMBps, previous.Result.SeqReadMBps), Delta(r.SeqWriteMBps, previous.Result.SeqWriteMBps), Delta(r.Rnd4kReadIops, previous.Result.Rnd4kReadIops)));
+            var entry = new BenchmarkEntry(DateTimeOffset.Now, root, model, r);
+            try { BenchmarkHistory.Append(_historyPath, entry); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            History.Add(new BenchmarkRow(entry));
+            OnPropertyChanged(nameof(HasHistory));
         }
         catch (OperationCanceledException) { BenchText = L("LostP.Cancelled"); }
         Busy = false;
+    }
+
+    private static string Delta(double now, double before) =>
+        BenchmarkHistory.Change(now, before) is { } c ? (c >= 0 ? "+" : "") + c.ToString("0") + " %" : "—";
+
+    private readonly string _historyPath = Core.AppPaths.Benchmarks;
+    /// <summary>Earlier benchmark runs on this PC, newest last.</summary>
+    public ObservableCollection<BenchmarkRow> History { get; } = new();
+    public bool HasHistory => History.Count > 0;
+
+    private void LoadHistory()
+    {
+        if (History.Count > 0) return;
+        try { foreach (var e in BenchmarkHistory.Load(_historyPath).TakeLast(30)) History.Add(new BenchmarkRow(e)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        OnPropertyChanged(nameof(HasHistory));
     }
 
     private async Task RunSurfaceAsync()
@@ -234,6 +272,7 @@ public sealed class PerformanceLabPageViewModel : PageViewModel
     public override void Refresh(AppState state)
     {
         base.Refresh(state);
+        LoadHistory();
         _inv = state.Inventory;
         var (v, d) = (_volume?.Letter, _disk?.Number);
         Volumes.Clear();

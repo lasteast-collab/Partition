@@ -16,6 +16,7 @@
 
     <ui:BoolToVisibilityConverter x:Key="BoolToVis" />
     <ui:BoolToVisibilityConverter x:Key="InvBoolToVis" Invert="True" />
+    <ui:BytesToImageConverter x:Key="BytesToImage" />
     <ui:RtlToFlowDirectionConverter x:Key="RtlToFlow" />
     <ui:FractionToStarConverter x:Key="FractionToStar" />
     <ui:SegmentBrushConverter x:Key="SegmentBrush" />
@@ -116,8 +117,9 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Pressed}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                            <Setter TargetName="Bd" Property="BorderThickness" Value="1.5" />
+                            <!-- text colour, not the accent: stays visible on accent-coloured buttons too -->
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Text}" />
+                            <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45" />

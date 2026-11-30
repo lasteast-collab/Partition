@@ -111,3 +111,27 @@ public sealed class FractionToWidthConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotSupportedException();
 }
+
+/// <summary>Encoded picture bytes (JPEG, PNG, …) → an image; null when the bytes are not a picture WPF can decode.</summary>
+public sealed class BytesToImageConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture)
+    {
+        if (value is not byte[] { Length: > 0 } data) return null;
+        try
+        {
+            var img = new System.Windows.Media.Imaging.BitmapImage();
+            using var ms = new System.IO.MemoryStream(data);
+            img.BeginInit();
+            img.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            img.DecodePixelWidth = 800; // previews only
+            img.StreamSource = ms;
+            img.EndInit();
+            img.Freeze();
+            return img;
+        }
+        catch (Exception) { return null; }
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
+}

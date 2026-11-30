@@ -13,11 +13,11 @@
         <!-- file rows: Largest / Old / Recent -->
         <DataTemplate x:Key="FileActions" DataType="{x:Type vm:FileRow}">
             <StackPanel Orientation="Horizontal">
-                <Button Style="{StaticResource Button.Base}" Padding="6,2" ToolTip="{ui:Tr An.Reveal}"
+                <Button Style="{StaticResource Button.Base}" Padding="6,2" ToolTip="{ui:Tr An.Reveal}" AutomationProperties.Name="{ui:Tr An.Reveal}"
                         Command="{Binding DataContext.RevealCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                     <TextBlock Style="{StaticResource Text.Icon}" Text="&#xE8DA;" FontSize="13" />
                 </Button>
-                <Button Style="{StaticResource Button.Base}" Padding="6,2" ToolTip="{ui:Tr An.Recycle}"
+                <Button Style="{StaticResource Button.Base}" Padding="6,2" ToolTip="{ui:Tr An.Recycle}" AutomationProperties.Name="{ui:Tr An.Recycle}"
                         Command="{Binding DataContext.RecycleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                     <TextBlock Style="{StaticResource Text.Icon}" Text="&#xE74D;" FontSize="13" Foreground="{DynamicResource Sev.Critical}" />
                 </Button>
@@ -148,9 +148,9 @@
                 </DockPanel.Style>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
                     <TextBlock Text="{ui:Tr An.MinSize}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <TextBox Text="{Binding MinSizeMb, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Width="80" />
+                    <TextBox Text="{Binding MinSizeMb, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Width="80" AutomationProperties.Name="{ui:Tr An.MinSize}" />
                     <TextBlock Text="{ui:Tr An.Extensions}" VerticalAlignment="Center" Margin="16,0,6,0" />
-                    <TextBox Text="{Binding ExtensionFilter, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Width="180" />
+                    <TextBox Text="{Binding ExtensionFilter, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Width="180" AutomationProperties.Name="{ui:Tr An.Extensions}" />
                 </StackPanel>
                 <Border Style="{StaticResource Card}" Padding="0">
                     <DataGrid ItemsSource="{Binding Files}" EnableRowVirtualization="True">
@@ -194,7 +194,7 @@
                         <DataGridTemplateColumn Width="50">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate DataType="{x:Type vm:FolderRow}">
-                                    <Button Style="{StaticResource Button.Base}" Padding="6,2" ToolTip="{ui:Tr An.Reveal}"
+                                    <Button Style="{StaticResource Button.Base}" Padding="6,2" ToolTip="{ui:Tr An.Reveal}" AutomationProperties.Name="{ui:Tr An.Reveal}"
                                             Command="{Binding DataContext.RevealCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                         <TextBlock Style="{StaticResource Text.Icon}" Text="&#xE8DA;" FontSize="13" />
                                     </Button>
@@ -265,12 +265,12 @@
             <Border Style="{StaticResource Card}" Visibility="{Binding Tab, Converter={StaticResource EqualsToVis}, ConverterParameter=Empty}">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{ui:Tr An.EmptyNote}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                    <ListBox ItemsSource="{Binding EmptyFolders}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Brush.Text}"
+                    <ListBox ItemsSource="{Binding EmptyFolders}" AutomationProperties.Name="{ui:Tr An.EmptyNote}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Brush.Text}"
                              VirtualizingPanel.IsVirtualizing="True">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Base}" Padding="6,2" ToolTip="{ui:Tr An.Reveal}"
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Base}" Padding="6,2" ToolTip="{ui:Tr An.Reveal}" AutomationProperties.Name="{ui:Tr An.Reveal}"
                                             Command="{Binding DataContext.RevealCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                         <TextBlock Style="{StaticResource Text.Icon}" Text="&#xE8DA;" FontSize="12" />
                                     </Button>
@@ -302,7 +302,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <DockPanel Margin="0,1">
-                                                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Base}" Padding="6,1" ToolTip="{ui:Tr An.Reveal}"
+                                                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Base}" Padding="6,1" ToolTip="{ui:Tr An.Reveal}" AutomationProperties.Name="{ui:Tr An.Reveal}"
                                                                 Command="{Binding DataContext.RevealCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                                             <TextBlock Style="{StaticResource Text.Icon}" Text="&#xE8DA;" FontSize="12" />
                                                         </Button>

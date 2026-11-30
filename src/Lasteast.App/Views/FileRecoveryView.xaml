@@ -23,7 +23,7 @@
                         <ComboBox.ItemTemplate><DataTemplate DataType="{x:Type vm:RecoverySource}"><TextBlock Text="{Binding Title}" /></DataTemplate></ComboBox.ItemTemplate>
                     </ComboBox>
                     <Button Grid.Column="1" Style="{StaticResource Button.Outline}" Command="{Binding OpenImageCommand}" Content="{ui:Tr Rec.OpenImage}"
-                            ToolTip="{ui:Tr Rec.OpenImageHint}" Padding="12,6" Margin="8,0,0,0" />
+                            ToolTip="{ui:Tr Rec.OpenImageHint}" AutomationProperties.Name="{ui:Tr Rec.OpenImageHint}" Padding="12,6" Margin="8,0,0,0" />
                 </Grid>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                     <CheckBox IsChecked="{Binding IncludeExisting}" Content="{ui:Tr Rec.IncludeExisting}" VerticalAlignment="Center" Margin="0,0,12,0" />
@@ -45,8 +45,23 @@
                     <TextBox Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" Width="260" AutomationProperties.Name="{ui:Tr Rec.Filter}" ToolTip="{ui:Tr Rec.Filter}" />
                     <Button Style="{StaticResource Button.Outline}" Command="{Binding SelectAllCommand}" Content="{ui:Tr Rec.SelectAll}" Padding="10,4" Margin="8,0,4,0" />
                     <Button Style="{StaticResource Button.Outline}" Command="{Binding SelectNoneCommand}" Content="{ui:Tr Rec.SelectNone}" Padding="10,4" />
+                    <Button Style="{StaticResource Button.Outline}" Command="{Binding PreviewCommand}" Content="{ui:Tr Rec.Preview}" Padding="10,4" Margin="12,0,4,0" />
+                    <Button Style="{StaticResource Button.Outline}" Command="{Binding ExportListCommand}" Content="{ui:Tr Rec.ExportList}" Padding="10,4" />
                 </StackPanel>
-                <ListView Grid.Row="1" ItemsSource="{Binding Files}" BorderThickness="0" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{ui:Tr Rec.Files}">
+                <Border Grid.Row="1" Width="360" HorizontalAlignment="Right" Panel.ZIndex="1" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,0,0"
+                        Visibility="{Binding HasPreview, Converter={StaticResource BoolToVis}}">
+                    <DockPanel Margin="10">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Outline}" Command="{Binding ClosePreviewCommand}" Content="✕" Padding="8,2" AutomationProperties.Name="{ui:Tr Common.Close}" />
+                            <TextBlock Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        </DockPanel>
+                        <Image DockPanel.Dock="Top" Source="{Binding PreviewImage, Converter={StaticResource BytesToImage}}" Stretch="Uniform" MaxHeight="420"
+                               Visibility="{Binding HasPreviewImage, Converter={StaticResource BoolToVis}}" />
+                        <TextBox Text="{Binding PreviewText, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource Font.Mono}" FontSize="12" TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto" BorderThickness="0" Visibility="{Binding HasPreviewText, Converter={StaticResource BoolToVis}}" />
+                    </DockPanel>
+                </Border>
+                <ListView Grid.Row="1" ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile}" BorderThickness="0" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{ui:Tr Rec.Files}">
                     <ListView.View>
                         <GridView>
                             <GridViewColumn Width="36">

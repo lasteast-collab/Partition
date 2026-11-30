@@ -630,9 +630,12 @@ public static class Batch7Tests
         File.WriteAllBytes(Path.Combine(root, "sources", "boot.wim"), new byte[70000]);
         try
         {
+            Directory.CreateDirectory(Path.Combine(root, "System Volume Information"));
+            File.WriteAllText(Path.Combine(root, "System Volume Information", "WPSettings.dat"), "windows changes this");
             Lasteast.Core.Rescue.MediaManifest.Write(root);
+            File.WriteAllText(Path.Combine(root, "System Volume Information", "WPSettings.dat"), "changed by windows");
             var ok = Lasteast.Core.Rescue.MediaManifest.Verify(root);
-            Assert.True(ok.Ok && ok.Files == 2);
+            Assert.True(ok.Ok && ok.Files == 2, $"{ok.Files} files");
             File.WriteAllBytes(Path.Combine(root, "bootmgr"), new byte[] { 1, 2, 4 });
             File.Delete(Path.Combine(root, "sources", "boot.wim"));
             var bad = Lasteast.Core.Rescue.MediaManifest.Verify(root);
@@ -658,5 +661,117 @@ public static class Batch7Tests
         Assert.True(OperationParser.Parse(5, "wipe", OperationParser.Pairs(new[] { "method=3pass" })) is WipeOp { OffsetBytes: null, Method: WipeMethod.ThreePass });
         Assert.True(OperationParser.Parse(5, "check", OperationParser.Pairs(new[] { "offset=1MiB" })) is RepairFileSystemOp { OffsetBytes: MiB });
         Assert.Throws<FormatException>(() => OperationParser.Parse(5, "clone", OperationParser.Pairs(new[] { "source=x" })));
+    }
+}
+
+public static class Batch8Tests
+{
+    private const ulong MiB = 1024 * 1024, GiB = 1024 * MiB;
+
+    [Test]
+    public static void Benchmark_measures_queue_depth_and_latency_percentiles()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lp-bench-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var r = Lasteast.Core.Performance.Benchmark.Run(dir, 16 * (long)MiB, TimeSpan.FromMilliseconds(150), false, null, CancellationToken.None, queueDepth: 4);
+            Assert.True(r.SeqReadMBps > 0 && r.Rnd4kReadIops > 0 && r.Rnd4kReadIopsQd > 0 && r.QueueDepth == 4);
+            Assert.True(r.ReadLatencyP50Ms <= r.ReadLatencyP99Ms && r.ReadLatencyP99Ms <= r.ReadLatencyMaxMs);
+            Assert.Equal(0, Directory.GetFiles(dir).Length); // test file always removed
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Test]
+    public static void Benchmark_history_keeps_the_newest_and_compares()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "lp-bh-" + Guid.NewGuid().ToString("N"), "b.jsonl");
+        try
+        {
+            var res = new Lasteast.Core.Performance.BenchmarkResult(100, 200, 1000, 500, 0.1, 0.2, 1, true) { Rnd4kReadIopsQd = 9000, QueueDepth = 32 };
+            for (var i = 0; i < Lasteast.Core.Performance.BenchmarkHistory.Keep + 5; i++)
+                Lasteast.Core.Performance.BenchmarkHistory.Append(file, new(DateTimeOffset.Now.AddMinutes(i), "C:\\", "SSD", res with { SeqReadMBps = i }));
+            var all = Lasteast.Core.Performance.BenchmarkHistory.Load(file);
+            Assert.Equal(Lasteast.Core.Performance.BenchmarkHistory.Keep, all.Count);
+            Assert.Equal(5.0, all[0].Result.SeqReadMBps);
+            Assert.Equal(9000.0, all[^1].Result.Rnd4kReadIopsQd);
+            Assert.Equal(50.0, Lasteast.Core.Performance.BenchmarkHistory.Change(150, 100));
+            Assert.Equal(null, Lasteast.Core.Performance.BenchmarkHistory.Change(150, null));
+            var sorted = Enumerable.Range(1, 100).Select(x => (double)x).ToList();
+            Assert.Equal(50.0, Lasteast.Core.Performance.BenchmarkHistory.Percentile(sorted, 50));
+            Assert.Equal(99.0, Lasteast.Core.Performance.BenchmarkHistory.Percentile(sorted, 99));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(file)!, true); }
+    }
+
+    [Test]
+    public static void Recovery_preview_and_reports()
+    {
+        using var img = new DiskImage(32);
+        img.Put(0, DiskImage.Fixture("ntfs-deleted32.img.gz"));
+        using var dev = img.Open();
+        var r = RecoveryReaders.Open(dev)!;
+        var all = r.Scan(includeExisting: true, null, CancellationToken.None);
+        var keep = all.Single(f => f.Name == "keep.txt");
+        var p = RecoveryReports.Make(r, keep);
+        Assert.Equal(RecoveryReports.PreviewKind.Text, p.Kind);
+        Assert.True(!p.Truncated && p.Text!.Length > 0);
+        var big = all.Where(f => f.Size > 300 * 1024 && f.Recoverability != Recoverability.Unrecoverable).OrderBy(f => f.Size).FirstOrDefault();
+        if (big is not null)
+        {
+            var pb = RecoveryReports.Make(r, big);
+            Assert.True(pb.Kind is RecoveryReports.PreviewKind.Hex or RecoveryReports.PreviewKind.Text && pb.Truncated);
+        }
+
+        var odd = new RecoverableFile { Id = 1, Folder = "A,B", Name = "x\"y.txt", Size = 3, IsDeleted = true, Recoverability = Recoverability.Good };
+        var csv = RecoveryReports.FileList(new[] { odd }, "Disk 1");
+        Assert.True(csv.Contains("\"A,B\\x\"\"y.txt\",3,yes,"));
+        var rep = RecoveryReports.Report("Disk 1", @"E:\out", new[] { odd, keep }, new RecoveryReport(1, 1, 3, new[] { ("A,B\\x\"y.txt", "read error") }), DateTimeOffset.Now);
+        Assert.True(rep.Contains("failed,read error") && rep.Contains("keep.txt") && rep.Contains(",recovered,"));
+        Assert.True(RecoveryReports.HexDump(new byte[] { 0x41, 0x00, 0xFF }).StartsWith("00000000  41 00 FF"));
+    }
+
+    [Test]
+    public static void Clone_to_a_smaller_disk_shrinks_and_moves_the_source()
+    {
+        var inv = Fixtures.Real();
+        var src = Fixtures.Disk(inv, 0);
+        // a destination 20 GiB smaller than the source (C: has 38 GB free)
+        var dest = new DiskInfo { Number = 9, DevicePath = "x", Model = "Small SSD", SizeBytes = src.SizeBytes - 20 * GiB, Style = PartitionStyle.Raw, Bus = BusKind.FileBackedVirtual,
+            BytesPerLogicalSector = src.BytesPerLogicalSector, BytesPerPhysicalSector = src.BytesPerPhysicalSector, Partitions = new List<PartitionInfo>() };
+        var plan = Lasteast.Core.Migration.CloneFitPlanner.Plan(src, dest);
+        Assert.True(plan.Possible, $"need {plan.NeededBytes}");
+        Assert.True(plan.Preparation[0] is ResizePartitionOp rs && rs.OffsetBytes == plan.Shrunk!.OffsetBytes);
+        var sim = LayoutSimulator.Simulate(src, plan.Preparation);
+        Assert.True(sim.IsValid, string.Join(",", sim.AllIssues.Select(i => i.Key)));
+        var usable = Lasteast.Core.Migration.CloneFitPlanner.UsableEnd(src, dest);
+        Assert.True(sim.After.Partitions.Max(p => p.EndBytes) <= usable);
+        // after the preparation, the clone fits
+        var prepared = inv with { Disks = inv.Disks.Select(d => d.Number == 0 ? sim.After with { Partitions = sim.After.Partitions.Select(x => x with { IsPending = false }).ToList() } : d).Append(dest).ToList() };
+        var clone = LayoutSimulator.Simulate(dest, new DiskOperation[] { new CloneDiskOp(9, 0, Lasteast.Core.RawDisk.CloneMode.UsedSpace, false, true) }, null, n => prepared.Disks.FirstOrDefault(d => d.Number == n));
+        Assert.True(clone.IsValid, string.Join(",", clone.AllIssues.Select(i => i.Key)));
+
+        // impossible: far too small
+        var tiny = dest with { SizeBytes = 20 * GiB };
+        Assert.True(!Lasteast.Core.Migration.CloneFitPlanner.Plan(src, tiny).Possible);
+        // already fits: nothing to do
+        Assert.True(Lasteast.Core.Migration.CloneFitPlanner.Plan(src, dest with { SizeBytes = src.SizeBytes + GiB }).Fits);
+    }
+
+    [Test]
+    public static void Raid_arrangements_are_detected_and_members_warned()
+    {
+        var inv = Fixtures.Real();
+        var d1 = Fixtures.Disk(inv, 1);
+        var md = d1 with { Partitions = d1.Partitions.Select((p, i) => i == 0 ? p with { MbrType = RaidDetection.MbrLinuxRaid } : p).ToList() };
+        var raid = new DiskInfo { Number = 8, DevicePath = "x", Model = "RST Volume", SizeBytes = 2000 * GiB, Style = PartitionStyle.Gpt, Bus = BusKind.Raid, Partitions = new List<PartitionInfo>() };
+        var inv2 = inv with { Disks = inv.Disks.Select(d => d.Number == 1 ? md : d).Append(raid).ToList() };
+        var found = RaidDetection.Detect(inv2);
+        Assert.True(found.Any(f => f is { DiskNumber: 1, Kind: RaidKind.LinuxMdMember }) && found.Any(f => f is { DiskNumber: 8, Kind: RaidKind.ControllerVolume }));
+        Assert.True(found.All(f => f.Key.StartsWith("Raid.")));
+        Assert.True(RaidDetection.IsArrayMember(md) && !RaidDetection.IsArrayMember(d1));
+        var sim = LayoutSimulator.Simulate(md, new DiskOperation[] { new SetLabelOp(1, md.Partitions[0].OffsetBytes, "x") });
+        Assert.True(sim.AllIssues.Any(i => i.Key == "Raid.Warn.Member"));
     }
 }

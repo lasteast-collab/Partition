@@ -92,7 +92,7 @@
             <DockPanel>
                 <TextBlock DockPanel.Dock="Top" Text="{ui:Tr Clean.Preview}" Style="{StaticResource Text.Section}" />
                 <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewTitle}" Style="{StaticResource Text.Muted}" Margin="0,0,0,6" />
-                <ListBox ItemsSource="{Binding PreviewFiles}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Brush.Text}"
+                <ListBox ItemsSource="{Binding PreviewFiles}" AutomationProperties.Name="{ui:Tr Clean.Preview}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Brush.Text}"
                          FontFamily="{StaticResource Font.Mono}" FontSize="11.5" FlowDirection="LeftToRight" VirtualizingPanel.IsVirtualizing="True" />
             </DockPanel>
         </Border>

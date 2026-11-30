@@ -47,6 +47,11 @@
                         <Button Style="{StaticResource Button.Accent}" Command="{Binding BenchmarkCommand}" Content="{ui:Tr Perf.Run}" Padding="14,6" />
                     </StackPanel>
                     <TextBlock Text="{Binding BenchText}" TextWrapping="Wrap" Margin="0,10,0,0" FontFamily="Consolas" />
+                    <Expander Header="{ui:Tr Perf.History}" Margin="0,10,0,0" Visibility="{Binding HasHistory, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl ItemsSource="{Binding History}" Focusable="False" Margin="0,6,0,0">
+                            <ItemsControl.ItemTemplate><DataTemplate DataType="{x:Type vm:BenchmarkRow}"><TextBlock Text="{Binding Text}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" Margin="0,1" /></DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Expander>
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}">

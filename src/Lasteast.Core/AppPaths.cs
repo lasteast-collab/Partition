@@ -23,6 +23,7 @@ public static class AppPaths
     public static string Settings => Path.Combine(Root, "settings.json");
     public static string Logs => Path.Combine(Root, "logs");
     public static string History => Path.Combine(Root, "history.jsonl");
+    public static string Benchmarks => Path.Combine(Root, "benchmarks.jsonl");
     public static string Backups => Path.Combine(Root, "backups");
     public static string Journal => Path.Combine(Root, "journal");
     public static string Bcd => Path.Combine(Root, "bcd");

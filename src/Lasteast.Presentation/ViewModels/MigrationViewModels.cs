@@ -162,6 +162,7 @@ public sealed class ClonePageViewModel : PageViewModel
         OnPropertyChanged(nameof(HasPartitions));
         AddCommand.RaiseCanExecuteChanged();
         SwapCommand.RaiseCanExecuteChanged();
+        UpdateFit();
     }
 
     private void Add()
@@ -176,6 +177,47 @@ public sealed class ClonePageViewModel : PageViewModel
             return;
         }
         AddedText = ops.Count > 1 ? Loc.Instance.Format("Clone.AddedMany", ops.Count) : L("Editor.Added");
+        _openPending();
+    }
+
+    // ---- clone to a smaller disk (Module: migration options)
+    private Core.Migration.CloneFitPlan? _fit;
+    public bool CanFit => _fit is { Possible: true };
+    public string? FitText { get; private set; }
+    private RelayCommand? _fitCommand;
+    public RelayCommand FitCommand => _fitCommand ??= new RelayCommand(QueueFit, () => CanFit);
+
+    private void UpdateFit()
+    {
+        _fit = null;
+        FitText = null;
+        var src = _inv?.Disks.FirstOrDefault(d => d.Number == _source?.Number);
+        var dst = _inv?.Disks.FirstOrDefault(d => d.Number == _dest?.Number);
+        if (src is not null && dst is not null && Issues.Any(i => i.IsError))
+        {
+            var plan = Core.Migration.CloneFitPlanner.Plan(src, dst);
+            if (plan.Possible)
+            {
+                _fit = plan;
+                FitText = Loc.Instance.Format("Clone.FitHint", Size(plan.NeededBytes), Target(plan.Shrunk!), Size(plan.NewSize), plan.Preparation.Count - 1);
+            }
+            else if (plan.NeededBytes > 0) FitText = Loc.Instance.Format("Clone.FitImpossible", Size(plan.NeededBytes));
+        }
+        OnPropertyChanged(nameof(CanFit));
+        OnPropertyChanged(nameof(FitText));
+        OnPropertyChanged(nameof(HasFitText));
+        _fitCommand?.RaiseCanExecuteChanged();
+    }
+
+    public bool HasFitText => FitText is not null;
+    private static string Target(PartitionInfo p) => p.Volume?.DriveLetter is { } l ? $"{l}:" : p.Volume?.Label ?? $"#{p.PartitionNumber}";
+
+    private void QueueFit()
+    {
+        if (_fit is not { Possible: true } fit) return;
+        var r = _queue.TryAddAll(fit.Preparation);
+        if (r.Any(i => i.IsError)) { AddedText = string.Join(" ", r.Where(i => i.IsError).Select(OperationText.Issue)); return; }
+        AddedText = L("Clone.FitQueued");
         _openPending();
     }
 

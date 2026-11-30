@@ -65,6 +65,8 @@ public static partial class LayoutSimulator
     private static DiskInfo Apply(DiskInfo d, DiskOperation op, IReadOnlySet<char> lettersElsewhere, List<ValidationIssue> issues,
         Func<int, DiskInfo?>? otherDisk)
     {
+        // Editing a member of a software array (dynamic disk, Linux md, Storage Spaces pool) can break the array.
+        if (RaidDetection.IsArrayMember(d) && op is not WriteRescueMediaOp) Warn(issues, "Raid.Warn.Member", d.Number);
         // A clone replaces the whole destination, which may be blank (no partition table yet).
         if (op is CloneDiskOp clone) return ApplyClone(d, clone, otherDisk, issues);
         if (op is RecoverPartitionOp recover) return ApplyRecover(d, recover, issues);

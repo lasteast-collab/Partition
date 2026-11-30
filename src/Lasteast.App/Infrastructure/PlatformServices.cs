@@ -18,9 +18,21 @@ public sealed class ThemeService : IThemeService
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
     public bool IsDark { get; private set; } = true;
+    private (ThemeMode Mode, string Accent)? _last;
+    private bool _watching;
 
     public void Apply(ThemeMode mode, string accentHex)
     {
+        _last = (mode, accentHex);
+        if (!_watching)
+        {
+            _watching = true;
+            // Windows high-contrast themes can be switched on at any time (Left Alt + Left Shift + Print Screen)
+            SystemParameters.StaticPropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(SystemParameters.HighContrast) && _last is { } l) Application.Current.Dispatcher.Invoke(() => Apply(l.Mode, l.Accent));
+            };
+        }
         IsDark = mode switch
         {
             ThemeMode.Dark => true,
@@ -44,6 +56,8 @@ public sealed class ThemeService : IThemeService
         resources["Brush.Accent"] = Freeze(new SolidColorBrush(accent));
         resources["Brush.AccentSoft"] = Freeze(new SolidColorBrush(Color.FromArgb(0x33, accent.R, accent.G, accent.B)));
         resources[SystemColors.HighlightBrushKey] = Freeze(new SolidColorBrush(accent));
+        foreach (var k in HighContrastKeys) resources.Remove(k); // root overrides would hide the palette after high contrast is switched off
+        if (SystemParameters.HighContrast) ApplyHighContrast(resources);
 
         foreach (Window w in Application.Current.Windows) ApplyTitleBar(w);
     }
@@ -54,6 +68,26 @@ public sealed class ThemeService : IThemeService
         if (hwnd == IntPtr.Zero) return;
         int on = IsDark ? 1 : 0;
         _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref on, sizeof(int));
+    }
+
+    private static readonly string[] HighContrastKeys =
+    {
+        "Brush.Window", "Brush.Sidebar", "Brush.Surface", "Brush.Card", "Brush.Input", "Brush.Track", "Brush.SampleBg", "Brush.ErrorBg",
+        "Brush.Text", "Brush.Border", "Brush.SampleFg", "Brush.ErrorFg", "Brush.TextMuted", "Brush.Hover", "Brush.Pressed", "Brush.CardHover", "Brush.TextOnAccent",
+    };
+
+    /// <summary>Accessibility: with a Windows high-contrast theme every surface, text and border uses the system's colours.</summary>
+    private static void ApplyHighContrast(ResourceDictionary r)
+    {
+        foreach (var k in new[] { "Brush.Window", "Brush.Sidebar", "Brush.Surface", "Brush.Card", "Brush.Input", "Brush.Track", "Brush.SampleBg", "Brush.ErrorBg" })
+            r[k] = SystemColors.WindowBrush;
+        foreach (var k in new[] { "Brush.Text", "Brush.Border", "Brush.SampleFg", "Brush.ErrorFg" }) r[k] = SystemColors.WindowTextBrush;
+        r["Brush.TextMuted"] = SystemColors.GrayTextBrush;
+        foreach (var k in new[] { "Brush.Hover", "Brush.Pressed", "Brush.CardHover" }) r[k] = SystemColors.ControlBrush;
+        r["Brush.Accent"] = SystemColors.HighlightBrush;
+        r["Brush.AccentSoft"] = SystemColors.ControlBrush;
+        r["Brush.TextOnAccent"] = SystemColors.HighlightTextBrush;
+        r[SystemColors.HighlightBrushKey] = SystemColors.HighlightBrush;
     }
 
     private static bool SystemPrefersLight()

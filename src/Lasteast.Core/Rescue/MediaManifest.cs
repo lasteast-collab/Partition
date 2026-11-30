@@ -22,6 +22,8 @@ public static class MediaManifest
         {
             ct.ThrowIfCancellationRequested();
             var rel = Path.GetRelativePath(root, f);
+            // Windows adds and keeps changing its own files on every mounted volume (System Volume Information, $RECYCLE.BIN)
+            if (Lasteast.Core.Files.TreeCopier.IsVolumeSystemEntry(rel.Split('\\', '/')[0])) continue;
             if (rel.Equals(RelativePath, StringComparison.OrdinalIgnoreCase) || rel.Replace('/', '\\').Equals(RelativePath, StringComparison.OrdinalIgnoreCase)) continue;
             lines.Add($"{Hash(f)}  {rel.Replace('/', '\\')}");
         }

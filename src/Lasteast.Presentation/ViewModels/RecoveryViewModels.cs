@@ -255,6 +255,53 @@ public sealed class FileRecoveryPageViewModel : PageViewModel
         BrowseDestinationCommand = new RelayCommand(() => { if (_shell.PickFolder() is { } f) Destination = f; });
         SelectAllCommand = new RelayCommand(() => { foreach (var f in Files) f.IsSelected = true; });
         SelectNoneCommand = new RelayCommand(() => { foreach (var f in Files) f.IsSelected = false; });
+        PreviewCommand = new AsyncRelayCommand(PreviewAsync, ex => PreviewText = ErrorText(ex));
+        ExportListCommand = new RelayCommand(ExportList);
+        ClosePreviewCommand = new RelayCommand(() => { PreviewText = null; PreviewImage = null; PreviewTitle = null; });
+    }
+
+    // ---- preview (read into memory only) and list export
+    public AsyncRelayCommand PreviewCommand { get; }
+    public RelayCommand ExportListCommand { get; }
+    public RelayCommand ClosePreviewCommand { get; }
+    private RecoverableFileViewModel? _selectedFile;
+    public RecoverableFileViewModel? SelectedFile { get => _selectedFile; set => Set(ref _selectedFile, value); }
+    private string? _previewText, _previewTitle;
+    private byte[]? _previewImage;
+    public string? PreviewTitle { get => _previewTitle; private set { Set(ref _previewTitle, value); OnPropertyChanged(nameof(HasPreview)); } }
+    public string? PreviewText { get => _previewText; private set { Set(ref _previewText, value); OnPropertyChanged(nameof(HasPreviewText)); } }
+    public byte[]? PreviewImage { get => _previewImage; private set { Set(ref _previewImage, value); OnPropertyChanged(nameof(HasPreviewImage)); } }
+    public bool HasPreview => _previewTitle is not null;
+    public bool HasPreviewText => _previewText is not null;
+    public bool HasPreviewImage => _previewImage is not null;
+
+    private async Task PreviewAsync()
+    {
+        var f = _selectedFile;
+        if (f is null || _openReader is null) { Status = L("Rec.PreviewPick"); return; }
+        var reader = _openReader;
+        var p = await Task.Run(() => RecoveryReports.Make(reader, f.File));
+        PreviewTitle = f.Path + (p.Truncated ? " · " + L("Rec.PreviewPartial") : "");
+        PreviewImage = p.Kind == RecoveryReports.PreviewKind.Image ? p.Bytes : null;
+        PreviewText = p.Kind switch
+        {
+            RecoveryReports.PreviewKind.Text or RecoveryReports.PreviewKind.Hex => p.Text,
+            RecoveryReports.PreviewKind.None => L("Rec.PreviewNone"),
+            _ => null,
+        };
+    }
+
+    private void ExportList()
+    {
+        if (_all.Count == 0 || _source is null) { Status = L("Rec.ScanFirst"); return; }
+        var path = _shell.PickSaveFile("Lasteast found files.csv", "CSV|*.csv");
+        if (path is null) return;
+        try
+        {
+            File.WriteAllText(path, RecoveryReports.FileList(_all.Select(f => f.File), _source.Title), new System.Text.UTF8Encoding(true));
+            Status = Loc.Instance.Format("Rec.ListSaved", path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Status = ErrorText(ex); }
     }
 
     public override string TitleKey => "Nav.FileRecovery";
@@ -357,8 +404,16 @@ public sealed class FileRecoveryPageViewModel : PageViewModel
         var progress = new Progress<RecoveryScanProgress>(p => Status = Loc.Instance.Format("Rec.Copying", p.Done, p.Total));
         try
         {
+            var started = DateTimeOffset.Now;
             var rep = await Task.Run(() => RecoveryWriter.Recover(reader, selected, _destination, _source.DiskNumber, destDisk, progress, _cts.Token));
             Status = Loc.Instance.Format("Rec.Done", rep.Recovered, Size((ulong)rep.Bytes), rep.Failed) + (rep.Errors.Count > 0 ? "\n" + string.Join("\n", rep.Errors.Take(5).Select(e => $"{e.File}: {e.Error}")) : "");
+            try
+            {
+                var reportPath = Path.Combine(_destination, $"Lasteast recovery report {started.LocalDateTime:yyyy-MM-dd HHmmss}.csv");
+                File.WriteAllText(reportPath, RecoveryReports.Report(_source.Title, _destination, selected, rep, started), new System.Text.UTF8Encoding(true));
+                Status += "\n" + Loc.Instance.Format("Rec.ReportSaved", Path.GetFileName(reportPath));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             if (rep.Recovered > 0) _shell.OpenFolder(_destination);
         }
         catch (OperationCanceledException) { Status = L("LostP.Cancelled"); }
