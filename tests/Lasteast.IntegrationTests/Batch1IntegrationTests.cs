@@ -22,7 +22,7 @@ public static class Batch1IntegrationTests
             new PartitionTableBackupService(Path.Combine(dir, "backups")), priv, new JsonlOperationHistory(Path.Combine(dir, "h.jsonl")), log), provider);
     }
 
-    private static async Task Run(params DiskOperation[] ops)
+    internal static async Task Run(params DiskOperation[] ops)
     {
         var (engine, provider) = Engine();
         var r = await engine.ExecuteAsync(ops, await provider.GetInventoryAsync(), new ExecutionPolicy(false), "APPLY");
@@ -36,7 +36,7 @@ public static class Batch1IntegrationTests
         throw new InvalidOperationException("no free drive letter");
     }
 
-    private static string Root(PartitionInfo p) => p.Volume!.DriveLetter is { } l ? $"{l}:\\" : p.Volume.VolumeGuidPath;
+    internal static string Root(PartitionInfo p) => p.Volume!.DriveLetter is { } l ? $"{l}:\\" : p.Volume.VolumeGuidPath;
 
     [Test]
     public static async Task Merge_copies_verifies_deletes_and_extends()
@@ -216,5 +216,32 @@ public static class MbrRepairIntegrationTests
             for (int i = 0; i < 440; i++) Assert.Equal((byte)(i * 7 + 3), s0[i]);
         }
         Assert.True((await vd.ReadAsync()).Partitions.Any(p => p.Volume?.Label == "LE-MBR"), "partition untouched");
+    }
+
+    [Test]
+    public static async Task Rescue_media_is_written_bootable_layout_and_verified()
+    {
+        using var vd = await VirtualDisk.CreateAsync(1200, "convert gpt", "create partition primary size=200", "format fs=ntfs quick label=LE-OLD");
+        var media = Path.Combine(Path.GetTempPath(), "lasteast-itest", "media-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(media, @"EFI\Boot"));
+        Directory.CreateDirectory(Path.Combine(media, "sources"));
+        Directory.CreateDirectory(Path.Combine(media, "Lasteast"));
+        File.WriteAllBytes(Path.Combine(media, "bootmgr"), RandomNumberGenerator.GetBytes(400_000));
+        File.WriteAllBytes(Path.Combine(media, @"EFI\Boot\bootx64.efi"), RandomNumberGenerator.GetBytes(2_000_000));
+        File.WriteAllBytes(Path.Combine(media, @"sources\boot.wim"), RandomNumberGenerator.GetBytes(20_000_000));
+        File.WriteAllText(Path.Combine(media, @"Lasteast\readme.txt"), "rescue");
+        try
+        {
+            await Batch1IntegrationTests.Run(new WriteRescueMediaOp(vd.Number, media));
+            var d = await vd.ReadAsync();
+            Assert.Equal(PartitionStyle.Mbr, d.Style);
+            var p = d.Partitions.Single();
+            Assert.True(p.MbrActive && p.Volume?.FileSystem == "FAT32" && p.Volume?.Label == WriteRescueMediaOp.VolumeLabel, $"{p.Volume?.FileSystem} {p.Volume?.Label} active={p.MbrActive}");
+            var root = Batch1IntegrationTests.Root(p);
+            Assert.True(File.Exists(Path.Combine(root, @"sources\boot.wim")) && File.Exists(Path.Combine(root, @"EFI\Boot\bootx64.efi")));
+            var check = Lasteast.Core.Rescue.MediaManifest.Verify(root);
+            Assert.True(check.Ok && check.Files == 4, $"{check.Files} files, {check.Missing} missing, {check.Changed} changed");
+        }
+        finally { try { Directory.Delete(media, true); } catch { } }
     }
 }
