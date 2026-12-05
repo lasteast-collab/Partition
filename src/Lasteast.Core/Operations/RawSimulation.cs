@@ -79,12 +79,14 @@ public static partial class LayoutSimulator
         // ReFS's on-disk position records are not documented well enough to patch safely; refuse instead of guessing.
         if (!movableFs) return Fail(issues, "Move.Error.FileSystem", d, fs ?? "?");
 
-        // The new range must lie in free space plus the partition's own current range.
+        // The new range must lie in free space or the partition's own current range. It may be on the other side of
+        // another partition (the copy then never overlaps itself); it must not touch any other partition, pending
+        // ones and MBR extended containers included.
         ulong newEnd = m.NewOffsetBytes + target.SizeBytes;
         ulong low = Math.Max(d.Style == PartitionStyle.Gpt ? Math.Max(d.UsableStartBytes, GptHeadBytes(d)) : MiB, MiB);
-        ulong prevEnd = Real(d).Where(p => !ReferenceEquals(p, target) && p.EndBytes <= target.OffsetBytes).Select(p => p.EndBytes).DefaultIfEmpty(low).Max();
-        ulong next = NextBoundary(d, target);
-        if (m.NewOffsetBytes < Math.Max(prevEnd, low) || newEnd > next) return Fail(issues, "Move.Error.NoSpace", d);
+        ulong high = d.Style == PartitionStyle.Gpt && d.UsableEndBytes > 0 ? d.UsableEndBytes : d.SizeBytes;
+        bool overlaps = d.Partitions.Any(p => !ReferenceEquals(p, target) && p.SizeBytes > 0 && p.OffsetBytes < newEnd && m.NewOffsetBytes < p.EndBytes);
+        if (m.NewOffsetBytes < low || newEnd > high || overlaps) return Fail(issues, "Move.Error.NoSpace", d);
         if (d.Style == PartitionStyle.Mbr && newEnd > Mbr2TiB) return Fail(issues, "Op.Error.Mbr2TB", d);
 
         if (target.Role == PartitionRole.Recovery) Warn(issues, "Move.Warn.Recovery");

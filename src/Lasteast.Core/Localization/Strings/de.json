@@ -697,7 +697,7 @@
   "Merge.Error.Space": "Nicht genug Platz: Die Dateien brauchen {0}, frei sind {1}.",
   "Merge.Warn.Copy": "{0} Dateien werden kopiert und einzeln geprüft, bevor etwas gelöscht wird.",
   "Mig.Destination": "Neuer Datenträger (Ziel)",
-  "Mig.Error.Layout": "Andere Partitionen liegen zwischen den Systempartitionen; dieses Layout kann nicht automatisch verdichtet werden.",
+  "Mig.Error.Layout": "Eine nicht kopierte Partition liegt direkt hinter C: und lässt davor zu wenig Platz für C: und die Wiederherstellungspartition. Verkleinern Sie diese Partition von vorn oder verschieben Sie sie, oder verwenden Sie einen größeren Datenträger.",
   "Mig.Error.TooSmall": "Mindestens {0} nötig (Daten plus Arbeitsraum); der neue Datenträger hat {1}.",
   "Mig.Fit.Fits": "✓ Passt. Etwa {0} Daten werden kopiert; die Systempartitionen enden bei {1}.",
   "Mig.Fit.Invalid": "Diese Migration kann nicht geplant werden; Details siehe unten.",

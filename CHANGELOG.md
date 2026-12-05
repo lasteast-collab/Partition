@@ -9,6 +9,11 @@
 - Settings › Monitoring › "Keep checking when Lasteast is closed": a scheduled task under your own account checks
   free space at the chosen interval and shows a notification once per new problem. Removed again when switched off
   or when the app is uninstalled.
+- Moving Windows to a smaller disk now also works when a data partition sits between C: and the Recovery partition:
+  C: is shrunk, Recovery moves in front of the data partition, and the data partition stays where it is. It is
+  only refused when that data partition starts so close behind C: that there is no room, and the message says what
+  to do.
+- A partition can be moved past another partition into free space on the other side (tested on Windows).
 
 ## 1.0.0-preview.3
 

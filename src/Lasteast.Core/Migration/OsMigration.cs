@@ -45,7 +45,8 @@ public sealed record MigrationPlan
 /// <summary>
 /// Spec module "OS migration": copies the partitions Windows needs to start (EFI system, MSR, Windows, Recovery —
 /// or on BIOS/MBR the active partition and Windows) to another disk at the same positions. When the target is smaller,
-/// the plan first shrinks C: on the source with Windows' own shrink and moves the Recovery partition after it; nothing
+/// the plan first shrinks C: on the source with Windows' own shrink and moves the Recovery partition after it (in front
+/// of any data partition that sat between them, which stays where it is); nothing
 /// is ever squeezed into a smaller partition by rewriting file-system structures.
 /// </summary>
 public static class OsMigrationPlanner
@@ -99,24 +100,27 @@ public static class OsMigrationPlanner
             };
         }
 
-        // Does not fit as is: everything after C: must move left behind a smaller C:.
+        // Does not fit as is: the system partitions after C: (usually Recovery) must sit right behind a smaller C:.
+        // Data partitions that are not copied may lie between them; the system partitions then move in front of the
+        // first such partition (into the space the shrink frees), and the data partitions stay where they are.
         var after = sys.Where(p => p.OffsetBytes > c.OffsetBytes).ToList();
-        if (sys.Any(p => p.OffsetBytes > c.EndBytes && !after.Contains(p)) || leftBehind.Any(p => p.OffsetBytes > c.OffsetBytes && p.OffsetBytes < (after.Count > 0 ? after.Max(a => a.EndBytes) : c.EndBytes)))
-            return new MigrationPlan { Fit = MigrationFit.Invalid, Source = src, Destination = dst, SystemPartitions = sys, Issues = baseIssues.Append(new ValidationIssue(IssueLevel.Error, "Mig.Error.Layout")).ToList() };
-
         ulong tailBytes = after.Aggregate(0UL, (a, p) => a + (p.SizeBytes + MiB - 1) / MiB * MiB);
-        if (usableEnd < c.OffsetBytes + tailBytes) return TooSmall();
-        var newC = (usableEnd - tailBytes - c.OffsetBytes) / MiB * MiB;
+        var firstObstacle = leftBehind.Where(p => p.OffsetBytes > c.OffsetBytes).Select(p => p.OffsetBytes).DefaultIfEmpty(ulong.MaxValue).Min();
+        var limit = Math.Min(usableEnd, firstObstacle);
+        if (limit < c.OffsetBytes + tailBytes) return firstObstacle < usableEnd ? Blocked() : TooSmall();
+        var newC = Math.Min(c.SizeBytes, limit - tailBytes - c.OffsetBytes) / MiB * MiB;
         var minC = (c.Volume?.UsedBytes ?? c.SizeBytes) + MinimumFreeAfterShrink;
-        if (newC < minC || newC < LayoutSimulator.MinShrinkSize(c)) return TooSmall();
+        if (newC < minC || newC < LayoutSimulator.MinShrinkSize(c)) return firstObstacle < usableEnd && usableEnd >= c.OffsetBytes + minC + tailBytes ? Blocked() : TooSmall();
 
-        var prep = new List<DiskOperation> { new ResizePartitionOp(src.Number, c.OffsetBytes, newC) };
+        var prep = new List<DiskOperation>();
+        if (newC < c.SizeBytes) prep.Add(new ResizePartitionOp(src.Number, c.OffsetBytes, newC));
         ulong cursor = c.OffsetBytes + newC;
         foreach (var p in after)
         {
             if (p.OffsetBytes != cursor) prep.Add(new MovePartitionOp(src.Number, p.OffsetBytes, cursor, p.SizeBytes));
             cursor += (p.SizeBytes + MiB - 1) / MiB * MiB;
         }
+        if (prep.Count == 0) return Blocked();
         var prepSim = LayoutSimulator.Simulate(src, prep);
         return new MigrationPlan
         {
@@ -124,6 +128,9 @@ public static class OsMigrationPlanner
             LeftBehind = leftBehind, RequiredBytes = required, DataBytes = data, ShrinkCTo = newC,
             Preparation = prepSim.IsValid ? prep : Array.Empty<DiskOperation>(), Issues = baseIssues.Concat(prepSim.AllIssues).ToList(),
         };
+
+        // A data partition right behind C: leaves no room to bring the system partitions forward.
+        MigrationPlan Blocked() => new() { Fit = MigrationFit.Invalid, Source = src, Destination = dst, SystemPartitions = sys, LeftBehind = leftBehind, RequiredBytes = required, DataBytes = data, Issues = baseIssues.Append(new ValidationIssue(IssueLevel.Error, "Mig.Error.Layout")).ToList() };
 
         MigrationPlan TooSmall() => new()
         {

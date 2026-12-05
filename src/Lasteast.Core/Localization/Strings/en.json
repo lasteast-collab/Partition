@@ -697,7 +697,7 @@
   "Merge.Error.Space": "Not enough free space: the files need {0}, the partition has {1} free.",
   "Merge.Warn.Copy": "{0} of files are copied and each one is checked before anything is deleted.",
   "Mig.Destination": "New disk (destination)",
-  "Mig.Error.Layout": "Other partitions sit between the system partitions; this layout cannot be compacted automatically.",
+  "Mig.Error.Layout": "A partition that is not copied sits right behind C:, leaving too little room in front of it for C: and the Recovery partition. Make that partition smaller from its start or move it, or use a larger disk.",
   "Mig.Error.TooSmall": "At least {0} is needed (data plus working space); the new disk has {1}.",
   "Mig.Fit.Fits": "✓ Fits. About {0} of data will be copied; the system partitions end at {1}.",
   "Mig.Fit.Invalid": "This migration cannot be planned; see the details below.",

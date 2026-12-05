@@ -697,7 +697,7 @@
   "Merge.Error.Space": "Espacio insuficiente: los archivos necesitan {0}, la partición tiene {1} libres.",
   "Merge.Warn.Copy": "Se copian {0} de archivos y cada uno se comprueba antes de borrar nada.",
   "Mig.Destination": "Disco nuevo (destino)",
-  "Mig.Error.Layout": "Hay otras particiones entre las particiones del sistema; este diseño no se puede compactar automáticamente.",
+  "Mig.Error.Layout": "Una partición que no se copia está justo detrás de C: y deja muy poco espacio delante para C: y la partición de recuperación. Reduzca esa partición desde su inicio o muévala, o use un disco más grande.",
   "Mig.Error.TooSmall": "Se necesitan al menos {0} (datos y margen); el disco nuevo tiene {1}.",
   "Mig.Fit.Fits": "✓ Cabe. Se copiarán unos {0} de datos; las particiones del sistema terminan en {1}.",
   "Mig.Fit.Invalid": "No se puede planificar esta migración; consulta los detalles abajo.",

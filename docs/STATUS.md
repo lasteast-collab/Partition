@@ -26,7 +26,7 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 | 10 Disk cloning | ✅ | Sector-by-sector or used-space, chosen partitions, new or same IDs, SHA-256 verification, VSS for the running C:, one source to several disks in sequence |
 | 10 Clone to a smaller disk | ✅ | "Prepare the source to fit": one NTFS partition shrunk (used data + 2 GB kept) and the partitions after it moved; applied first, then the clone. MBR extended/logical sources are refused |
 | 11 Clone compatibility check | ✅ | Same simulator as the engine |
-| 12 Windows OS migration | 🟡 | Fit check, preparation, replace-disk or keep-both (bcdboot + the copy's own C:). Every part runs in CI; a full migration of a running Windows has not (the runner's system disk is not ours) |
+| 12 Windows OS migration | 🟡 | Fit check, preparation (also when a data partition sits between C: and Recovery: Recovery moves in front of it, the data partition stays), replace-disk or keep-both (bcdboot + the copy's own C:). Every part runs in CI; a full migration of a running Windows has not (the runner's system disk is not ours) |
 | 13 Partition & file recovery | ✅ | Lost partitions (quick/deep, backup boot sectors), NTFS/FAT32/exFAT undelete, LZNT1, damaged boot sector / MFT read through backups, carving (JPEG, PNG, GIF, PDF, Office/ZIP, MP4/MOV/HEIC), disk images, file preview, found-file list export, recovery report next to the recovered files |
 | 13 Fragmented carving | 🟡 | JPEGs split in two pieces are rebuilt when they use restart markers; without them the first piece is returned and marked "only the first part". Other formats: fragmented files are skipped, never reported as complete |
 | 13 EFS-encrypted files | 🚫 | Listed, not extracted: unreadable without the owner's keys |
@@ -73,7 +73,6 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 
 - Reassembling fragmented files other than two-piece JPEGs.
 - Moving ReFS partitions (refused: its position records are not documented well enough to patch safely). exFAT moves are supported.
-- Migration when other partitions sit between the system partitions (refused with an explanation).
 - Code signing (needs a certificate; SmartScreen may warn until then).
 
 ## Spec reconciliation

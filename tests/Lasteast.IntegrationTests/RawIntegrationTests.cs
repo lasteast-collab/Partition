@@ -124,6 +124,40 @@ public static class RawIntegrationTests
     }
 
     [Test]
+    public static async Task Move_partition_over_another_partition_keeps_both_intact()
+    {
+        // OS migration to a smaller disk moves Recovery in front of a data partition that sat between it and C:.
+        var a = FreeLetter();
+        var used = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).Append(a).ToHashSet();
+        var b = Enumerable.Range('G', 'Z' - 'G' + 1).Select(i => (char)i).Reverse().First(c => !used.Contains(c));
+        using var vd = await VirtualDisk.CreateAsync(1407, "convert gpt",
+            "create partition primary size=120", "format fs=ntfs label=LE-JUMP quick", $"assign letter={a}",
+            "create partition primary size=150", "format fs=ntfs label=LE-STAY quick", $"assign letter={b}");
+        var hashA = WritePayload($"{a}:\\");
+        var hashB = WritePayload($"{b}:\\");
+        var parts = (await vd.ReadAsync()).Partitions.Where(p => p.Role == PartitionRole.BasicData).OrderBy(p => p.OffsetBytes).ToList();
+        var (jump, stay) = (parts[0], parts[1]);
+        var engine = MakeEngine();
+
+        // right, past the other partition, into the free space behind it
+        var beyond = (stay.EndBytes + 50 * MiB) / MiB * MiB;
+        var r1 = await engine.ExecuteAsync(new DiskOperation[] { new MovePartitionOp(vd.Number, jump.OffsetBytes, beyond, jump.SizeBytes) },
+            await Inventory(), new ExecutionPolicy(false), "APPLY");
+        Assert.True(r1.Succeeded, "jump right: " + Describe(r1));
+        Assert.Equal(hashA, await ReadPayload(vd.Number, beyond));
+        Assert.Equal(hashB, await ReadPayload(vd.Number, stay.OffsetBytes));
+
+        // and back, past it again, to where it started
+        var r2 = await engine.ExecuteAsync(new DiskOperation[] { new MovePartitionOp(vd.Number, beyond, jump.OffsetBytes, jump.SizeBytes) },
+            await Inventory(), new ExecutionPolicy(false), "APPLY");
+        Assert.True(r2.Succeeded, "jump left: " + Describe(r2));
+        var after = await vd.ReadAsync();
+        Assert.Equal(2, after.Partitions.Count(p => p.Role == PartitionRole.BasicData));
+        Assert.Equal(hashA, await ReadPayload(vd.Number, jump.OffsetBytes));
+        Assert.Equal(hashB, await ReadPayload(vd.Number, stay.OffsetBytes));
+    }
+
+    [Test]
     public static async Task Move_exfat_partition_patches_its_offset_and_keeps_data()
     {
         var letter = FreeLetter();
