@@ -28,7 +28,7 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 | 11 Clone compatibility check | ✅ | Same simulator as the engine |
 | 12 Windows OS migration | 🟡 | Fit check, preparation (also when a data partition sits between C: and Recovery: Recovery moves in front of it, the data partition stays), replace-disk or keep-both (bcdboot + the copy's own C:). Every part runs in CI; a full migration of a running Windows has not (the runner's system disk is not ours) |
 | 13 Partition & file recovery | ✅ | Lost partitions (quick/deep, backup boot sectors), NTFS/FAT32/exFAT undelete, LZNT1, damaged boot sector / MFT read through backups, carving (JPEG, PNG, GIF, PDF, Office/ZIP, MP4/MOV/HEIC), disk images, file preview, found-file list export, recovery report next to the recovered files |
-| 13 Fragmented carving | 🟡 | JPEGs split in two pieces are rebuilt when they use restart markers; without them the first piece is returned and marked "only the first part". Other formats: fragmented files are skipped, never reported as complete |
+| 13 Fragmented carving | 🟡 | Files split in two pieces are rebuilt for JPEG (when they use restart markers) and PNG (every chunk CRC must match across the join and to the end, so a wrong join is never reported as whole; large single-IDAT files included). Otherwise the first piece is returned and marked "only the first part". Other formats (GIF, PDF, ZIP/Office, MP4): fragmented files are skipped, never reported as complete |
 | 13 EFS-encrypted files | 🚫 | Listed, not extracted: unreadable without the owner's keys |
 | 14 / 39 Rescue Boot media | 🟡 | Standard / Advanced / Full / Custom Windows PE from the user's own ADK; ISO, or a USB drive (one active FAT32 partition ≤ 32,000 MiB, UEFI + legacy BIOS, Microsoft-signed so Secure Boot stays on) written through the engine and verified file by file against a SHA-256 manifest. USB writing runs in CI on a VHDX; building from the ADK and booting WinPE are not run in CI (no ADK on the runner) |
 | 39 §2 Rescue interface | ✅ | Console menu (WinPE has no desktop UI): the 12 items of the spec plus media verification; every change through the same engine, typed APPLY plus disk-number confirmation for physical disks |
@@ -71,7 +71,7 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 
 ## Not built yet (⏳)
 
-- Reassembling fragmented files other than two-piece JPEGs.
+- Reassembling fragmented files other than two-piece JPEGs and PNGs (GIF, PDF, ZIP/Office, MP4), and files split into three or more pieces.
 - Moving ReFS partitions (refused: its position records are not documented well enough to patch safely). exFAT moves are supported.
 - Code signing (needs a certificate; SmartScreen may warn until then).
 

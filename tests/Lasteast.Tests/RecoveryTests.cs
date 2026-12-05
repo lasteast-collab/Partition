@@ -262,6 +262,101 @@ public static class CarvingTests
             Assert.Equal(ms.Length, f!.Size);
         }
     }
+
+    [Test]
+    public static void Crc_combination_matches_a_direct_crc()
+    {
+        var rng = new Random(7);
+        foreach (var (la, lb) in new[] { (0, 5), (1, 1), (100, 4093), (4096, 70000), (3, 1 << 20) })
+        {
+            var a = new byte[la]; var b = new byte[lb];
+            rng.NextBytes(a); rng.NextBytes(b);
+            Assert.Equal(Carver.Crc.Compute(a.Concat(b).ToArray()), Carver.Crc.Combine(Carver.Crc.Compute(a), Carver.Crc.Compute(b), lb), $"{la}+{lb}");
+        }
+    }
+
+    /// <summary>A random-pixel RGB PNG (incompressible, so its size is predictable) with IDAT chunks of <paramref name="idat"/> bytes.</summary>
+    private static byte[] MakePng(int w, int h, int idat, int seed)
+    {
+        var rng = new Random(seed);
+        var raw = new byte[h * (1 + 3 * w)];
+        rng.NextBytes(raw);
+        for (int y = 0; y < h; y++) raw[y * (1 + 3 * w)] = 0; // filter: none
+        using var z = new MemoryStream();
+        using (var zs = new System.IO.Compression.ZLibStream(z, System.IO.Compression.CompressionLevel.Fastest, true)) zs.Write(raw);
+        var data = z.ToArray();
+        using var png = new MemoryStream();
+        png.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+        void Chunk(string type, ReadOnlySpan<byte> body)
+        {
+            Span<byte> n = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(n, (uint)body.Length); png.Write(n);
+            var tb = System.Text.Encoding.ASCII.GetBytes(type);
+            png.Write(tb); png.Write(body);
+            BinaryPrimitives.WriteUInt32BigEndian(n, Carver.Crc.Compute(tb.Concat(body.ToArray()).ToArray())); png.Write(n);
+        }
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)w);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(4), (uint)h);
+        ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+        Chunk("IHDR", ihdr);
+        for (int o = 0; o < data.Length; o += idat) Chunk("IDAT", data.AsSpan(o, Math.Min(idat, data.Length - o)));
+        Chunk("IEND", ReadOnlySpan<byte>.Empty);
+        return png.ToArray();
+    }
+
+    [Test]
+    public static void Fragmented_pngs_are_reassembled_by_chunk_crc_or_returned_partial()
+    {
+        const int C = Carver.Cluster;
+        const long MiB = 1024 * 1024;
+        var garbage = new byte[96 * 1024];
+        new Random(99).NextBytes(garbage);
+        using var img = new DiskImage(16);
+
+        // 1: 8 KiB IDATs, cut after 5 clusters, 3 foreign clusters, then the rest
+        var small = MakePng(120, 100, 8192, 1);
+        img.Put(1 * MiB, small[..(5 * C)]);
+        img.Put(1 * MiB + 5 * C, garbage[..(3 * C)]);
+        img.Put(1 * MiB + 8 * C, small[(5 * C)..]);
+
+        // 2: one big IDAT, cut after 10 clusters, the rest 2 MiB further on
+        var big = MakePng(300, 230, 1 << 30, 2);
+        img.Put(3 * MiB, big[..(10 * C)]);
+        img.Put(3 * MiB + 10 * C, garbage[..(2 * C)]);
+        img.Put(5 * MiB, big[(10 * C)..]);
+
+        // 3: the rest is gone (overwritten): only the verified chunks come back, with an IEND added
+        var lost = MakePng(120, 100, 8192, 3);
+        img.Put(8 * MiB, lost[..(6 * C)]);
+        img.Put(8 * MiB + 6 * C, garbage);
+
+        // 4: in one piece
+        var whole = MakePng(60, 40, 8192, 4);
+        img.Put(11 * MiB, whole);
+
+        long verified = 8;
+        while (verified + 12 + BinaryPrimitives.ReadUInt32BigEndian(lost.AsSpan((int)verified)) <= 6 * C)
+            verified += 12 + BinaryPrimitives.ReadUInt32BigEndian(lost.AsSpan((int)verified));
+        var partial = lost[..(int)verified].Concat(new byte[] { 0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 }).ToArray();
+
+        using var dev = img.Open();
+        var reader = new CarvingRecoveryReader(dev, new HashSet<string> { "PNG" });
+        var files = reader.Scan(false, null, CancellationToken.None);
+        foreach (var (offset, bytes, reassembled) in new[] { (1 * MiB, small, true), (3 * MiB, big, true), (8 * MiB, partial, false), (11 * MiB, whole, true) })
+        {
+            var f = files.SingleOrDefault(x => Convert.ToInt64(x.Name.Split('-')[2].Split('.')[0], 16) == offset);
+            Assert.True(f is not null, $"no PNG at {offset}; got {string.Join(", ", files.Select(x => x.Name))}");
+            using var ms = new MemoryStream();
+            reader.Extract(f!, ms, CancellationToken.None);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)), Convert.ToHexString(SHA256.HashData(ms.ToArray())), $"PNG at {offset}");
+            Assert.Equal(ms.Length, f!.Size);
+            if (offset == 11 * MiB) Assert.True(f.Recoverability == Recoverability.Good && f.Note == "by content");
+            else if (reassembled) Assert.True(f.Recoverability == Recoverability.Good && f.Note!.Contains("reassembled from 2"), f.Note!);
+            else Assert.True(f.Recoverability == Recoverability.Poor && f.Note!.Contains("first part"), f.Note!);
+        }
+        Assert.Equal(4, files.Count);
+    }
 }
 
 public static class ExfatRecoveryTests

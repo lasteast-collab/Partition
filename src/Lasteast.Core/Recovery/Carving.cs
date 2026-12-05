@@ -62,10 +62,10 @@ public static class Carver
                     catch (IOException) { size = null; }
                     if (size is not > 0)
                     {
-                        // a JPEG whose header is fine but whose data runs into foreign clusters: try to reassemble it
-                        if (f.Kind != "JPEG") continue;
+                        // a JPEG or PNG whose header is fine but whose data runs into foreign clusters: try to reassemble it
+                        if (f.Kind is not ("JPEG" or "PNG")) continue;
                         CarvedFile? frag;
-                        try { frag = JpegFragments(dev, start); }
+                        try { frag = f.Kind == "JPEG" ? JpegFragments(dev, start) : PngFragments(dev, start); }
                         catch (IOException) { frag = null; }
                         if (frag is null) continue;
                         found.Add(frag);
@@ -92,7 +92,7 @@ public static class Carver
     // ---------------------------------------------------------------- reading helpers
 
     /// <summary>Sequential reader over the device with a small window (keeps memory flat on large files).</summary>
-    private sealed class Cursor(IBlockDevice dev, long start, long limit)
+    internal sealed class Cursor(IBlockDevice dev, long start, long limit)
     {
         private readonly byte[] _buf = new byte[1 << 20];
         private long _bufStart = -1;
@@ -292,6 +292,243 @@ public static class Carver
         }
         return null;
     }
+
+    /// <summary>Reads a file as two pieces: <c>[.., cut)</c> where it is, then from <c>gap</c> onwards.</summary>
+    private sealed class TwoPieces(long cut, long gap, Cursor first, Cursor second)
+    {
+        public long Cut = cut, Gap = gap;
+        public long Physical(long logical) => logical < Cut ? logical : Gap + (logical - Cut);
+        public int Byte(long at) => at < Cut ? first.Byte(at) : second.Byte(Gap + (at - Cut));
+        public uint U32BE(long at)
+        {
+            uint v = 0;
+            for (int i = 0; i < 4; i++) { int b = Byte(at + i); if (b < 0) return uint.MaxValue; v = v << 8 | (uint)b; }
+            return v;
+        }
+        public bool TypeOk(long at)
+        {
+            for (int i = 0; i < 4; i++) { int t = Byte(at + i); if (!(t is >= 'A' and <= 'Z' || t is >= 'a' and <= 'z')) return false; }
+            return true;
+        }
+        public bool CrcOk(long chunk, uint len)
+        {
+            uint crc = 0xFFFFFFFF;
+            for (long k = 0; k < 4 + len; k++)
+            {
+                int b = Byte(chunk + 4 + k);
+                if (b < 0) return false;
+                crc = CrcTable[(crc ^ (uint)b) & 0xFF] ^ (crc >> 8);
+            }
+            return (crc ^ 0xFFFFFFFF) == U32BE(chunk + 8 + len);
+        }
+        public bool IsIend(long chunk) => Byte(chunk + 4) == 'I' && Byte(chunk + 5) == 'E' && Byte(chunk + 6) == 'N' && Byte(chunk + 7) == 'D';
+    }
+
+    private const uint MaxPngChunk = 64 * 1024 * 1024;
+
+    /// <summary>Walks PNG chunks from <paramref name="p"/> checking every CRC. Returns the end after IEND, or the start of the first bad chunk.</summary>
+    private static (long? End, long Bad) WalkPng(TwoPieces v, long p)
+    {
+        for (int i = 0; i < 1_000_000; i++)
+        {
+            uint len = v.U32BE(p);
+            if (len > MaxPngChunk || !v.TypeOk(p + 4) || !v.CrcOk(p, len)) return (null, p);
+            bool iend = v.IsIend(p);
+            p += 12 + len;
+            if (iend) return (p, -1);
+        }
+        return (null, p);
+    }
+
+    /// <summary>
+    /// Fragmented PNG (bifragment gap carving). Every chunk carries a CRC, so the first chunk whose CRC fails marks where
+    /// the file left its clusters. Each cluster boundary inside that chunk is a possible cut, and each later cluster
+    /// (within the search window) a possible continuation. A candidate is accepted only when that chunk's CRC matches
+    /// across the join and every following chunk up to IEND checks out too, so a wrong join is never reported as whole.
+    /// For a shift distance d the headers after the chunk sit at a fixed place, so they are checked once per d; the CRC
+    /// for every cut is then derived arithmetically (CRC-32 combination) instead of re-reading the chunk per cut, which
+    /// keeps single multi-megabyte IDAT chunks fast. Without a continuation the verified chunks are returned with an IEND
+    /// added and marked as partial (most viewers then show the top part of the picture).
+    /// </summary>
+    private static CarvedFile? PngFragments(IBlockDevice dev, long start, long searchBytes = 64 * MiB)
+    {
+        var first = new Cursor(dev, start, start + 256 * MiB);
+        var plain = new TwoPieces(long.MaxValue, 0, first, first);
+        // IHDR must be intact, otherwise this is not a PNG worth rebuilding
+        if (plain.U32BE(start + 8) != 13 || plain.Byte(start + 12) != 'I' || plain.Byte(start + 15) != 'R' || !plain.CrcOk(start + 8, 13)) return null;
+        var (end, bad) = WalkPng(plain, start + 8);
+        if (end is not null || bad < start + 8 + 25) return null;
+
+        long Boundary(long at) => start + (at - start + Cluster - 1) / Cluster * Cluster;
+        var second = new Cursor(dev, 0, dev.Length);
+        long limit = Math.Min(dev.Length, bad + searchBytes);
+
+        CarvedFile Whole(long cut, long gap)
+        {
+            var v = new TwoPieces(cut, gap, first, second);
+            var (e, _) = WalkPng(v, bad);
+            return new CarvedFile(start, e!.Value - start, "PNG", "png") { Fragments = new[] { (start, cut - start), (gap, v.Physical(e.Value) - gap) } };
+        }
+        bool Joins(long cut, long gap) => WalkPng(new TwoPieces(cut, gap, first, second), bad).End is not null;
+
+        // 1) the header of the broken chunk is intact: cuts at boundaries in [bad + 8, chunk end)
+        uint len = plain.U32BE(bad);
+        if (len <= MaxPngChunk && plain.TypeOk(bad + 4) && !plain.IsIend(bad))
+        {
+            long next = bad + 12 + len;
+            var cuts = new List<long>();
+            for (long c = Boundary(bad + 8); c < next - 4; c += Cluster) cuts.Add(c); // a cut inside the stored CRC is handled in 2)
+            if (cuts.Count > 0)
+            {
+                // CRC of the first piece's part of the chunk, [bad + 4, cut), for every cut
+                var crcA = new uint[cuts.Count];
+                uint run = 0;
+                long at = bad + 4;
+                for (int i = 0; i < cuts.Count; i++)
+                {
+                    run = Crc.Update(run, first, at, cuts[i]);
+                    at = cuts[i];
+                    crcA[i] = run;
+                }
+                long dataEnd = next - 4; // CRC field
+                for (long d = Cluster; next + d + 12 <= limit; d += Cluster)
+                {
+                    if (!HeadersChainToIend(second, next + d)) continue;
+                    // physical copy of the chunk shifted by d: X = [bad+4+d, cut+d), Y = [cut+d, dataEnd+d)
+                    uint stored = second.U32BE(dataEnd + d);
+                    uint crcR = 0;
+                    long pos = bad + 4 + d;
+                    var crcX = new uint[cuts.Count];
+                    for (int i = 0; i < cuts.Count; i++)
+                    {
+                        crcR = Crc.Update(crcR, second, pos, cuts[i] + d);
+                        pos = cuts[i] + d;
+                        crcX[i] = crcR;
+                    }
+                    crcR = Crc.Update(crcR, second, pos, dataEnd + d);
+                    for (int i = 0; i < cuts.Count; i++)
+                    {
+                        // crc(A ‖ Y) = shift_|Y|(crcA ^ crcX) ^ crc(X ‖ Y)
+                        long lenY = dataEnd - cuts[i];
+                        if ((Crc.Shift(crcA[i] ^ crcX[i], lenY) ^ crcR) != stored) continue;
+                        if (Joins(cuts[i], cuts[i] + d)) return Whole(cuts[i], cuts[i] + d);
+                    }
+                }
+            }
+        }
+
+        // 2) the cut is in the chunk's framing: its 8-byte header, or (header intact) its stored CRC. At most two boundaries.
+        var framing = new List<long>();
+        for (long c = Boundary(bad); c < bad + 8; c += Cluster) framing.Add(c);
+        if (len <= MaxPngChunk && plain.TypeOk(bad + 4))
+            for (long c = Boundary(bad + 8 + len); c < bad + 12 + len; c += Cluster) framing.Add(c);
+        foreach (var c in framing)
+            for (long g = c + Cluster; g + 12 <= limit; g += Cluster)
+            {
+                var v = new TwoPieces(c, g, first, second);
+                uint l2 = v.U32BE(bad);
+                if (l2 > MaxPngChunk || !v.TypeOk(bad + 4)) continue;
+                if (!v.IsIend(bad) && !HeadersChainToIend(v, bad + 12 + l2)) continue;
+                if (Joins(c, g)) return Whole(c, g);
+            }
+
+        // partial: the verified chunks, then IEND — only when they hold some image data
+        var hasData = false;
+        for (long q = start + 8; q < bad; q += 12 + plain.U32BE(q))
+            if (plain.Byte(q + 4) == 'I' && plain.Byte(q + 5) == 'D' && plain.Byte(q + 6) == 'A' && plain.Byte(q + 7) == 'T') { hasData = true; break; }
+        if (!hasData) return null;
+        return new CarvedFile(start, bad - start + PngIend.Length, "PNG", "png")
+        {
+            Fragments = new[] { (start, bad - start) }, Partial = true, Tail = PngIend,
+        };
+    }
+
+    /// <summary>Cheap filter: from <paramref name="p"/>, chunk headers (length and four letters) chain to an IEND within the device.</summary>
+    private static bool HeadersChainToIend(Cursor c, long p) => HeadersChainToIend(new TwoPieces(long.MaxValue, 0, c, c), p);
+
+    private static bool HeadersChainToIend(TwoPieces v, long p)
+    {
+        for (int i = 0; i < 100_000; i++)
+        {
+            uint len = v.U32BE(p);
+            if (len > MaxPngChunk || !v.TypeOk(p + 4)) return false;
+            if (v.IsIend(p)) return len == 0;
+            p += 12 + len;
+        }
+        return false;
+    }
+
+    /// <summary>CRC-32 (PNG/zlib) with zlib's combination arithmetic.</summary>
+    public static class Crc
+    {
+        private const uint Poly = 0xEDB88320;
+
+        /// <summary>Continues a finished CRC <paramref name="crc"/> over the bytes [from, to) read through <paramref name="c"/>.</summary>
+        internal static uint Update(uint crc, Cursor c, long from, long to)
+        {
+            uint r = crc ^ 0xFFFFFFFF;
+            for (long k = from; k < to; k++)
+            {
+                int b = c.Byte(k);
+                if (b < 0) break;
+                r = CrcTable[(r ^ (uint)b) & 0xFF] ^ (r >> 8);
+            }
+            return r ^ 0xFFFFFFFF;
+        }
+
+        public static uint Compute(ReadOnlySpan<byte> data)
+        {
+            uint r = 0xFFFFFFFF;
+            foreach (var b in data) r = CrcTable[(r ^ b) & 0xFF] ^ (r >> 8);
+            return r ^ 0xFFFFFFFF;
+        }
+
+        private static uint MultModP(uint a, uint b)
+        {
+            uint m = 1u << 31, p = 0;
+            while (true)
+            {
+                if ((a & m) != 0)
+                {
+                    p ^= b;
+                    if ((a & (m - 1)) == 0) break;
+                }
+                m >>= 1;
+                b = (b & 1) != 0 ? (b >> 1) ^ Poly : b >> 1;
+            }
+            return p;
+        }
+
+        private static readonly uint[] X2n = BuildX2n();
+
+        private static uint[] BuildX2n()
+        {
+            var t = new uint[32];
+            uint p = 1u << 30; // x^1
+            t[0] = p;
+            for (int n = 1; n < 32; n++) t[n] = p = MultModP(p, p);
+            return t;
+        }
+
+        private static uint X2nModP(long n, int k)
+        {
+            uint p = 1u << 31; // x^0
+            while (n != 0)
+            {
+                if ((n & 1) != 0) p = MultModP(X2n[k & 31], p);
+                n >>= 1;
+                k++;
+            }
+            return p;
+        }
+
+        /// <summary>The linear part of appending <paramref name="bytes"/> bytes: crc(A ‖ B) = Shift(crc(A), |B|) ^ crc(B).</summary>
+        public static uint Shift(uint crc, long bytes) => MultModP(X2nModP(bytes, 3), crc);
+
+        public static uint Combine(uint crcA, uint crcB, long lengthB) => Shift(crcA, lengthB) ^ crcB;
+    }
+
+    private static readonly byte[] PngIend = { 0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82 };
 
     private static long? Gif(IBlockDevice dev, long start)
     {

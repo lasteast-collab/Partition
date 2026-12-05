@@ -14,6 +14,9 @@
   only refused when that data partition starts so close behind C: that there is no room, and the message says what
   to do.
 - A partition can be moved past another partition into free space on the other side (tested on Windows).
+- File recovery by content also rebuilds PNG pictures split in two pieces. Every chunk's checksum must match across
+  the join and up to the end, so a wrong join is never offered as complete. If the second piece is gone, the part
+  that checks out is recovered and marked as partial.
 
 ## 1.0.0-preview.3
 
