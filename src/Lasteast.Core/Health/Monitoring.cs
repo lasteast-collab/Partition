@@ -31,3 +31,25 @@ public static class MonitorRules
         return alerts.OrderByDescending(a => a.Level).ToList();
     }
 }
+
+/// <summary>
+/// Remembers which alerts were already shown by the background check (the app being closed), so each problem is
+/// notified once — again only after it has gone away and come back.
+/// </summary>
+public static class MonitorState
+{
+    public static IReadOnlyList<MonitorAlert> TakeNew(IReadOnlyList<MonitorAlert> alerts, string statePath)
+    {
+        HashSet<string> seen;
+        try { seen = File.Exists(statePath) ? System.Text.Json.JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(statePath)) ?? new() : new(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { seen = new(); }
+        var fresh = alerts.Where(a => !seen.Contains(a.Id)).ToList();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(statePath)!);
+            File.WriteAllText(statePath, System.Text.Json.JsonSerializer.Serialize(alerts.Select(a => a.Id).ToHashSet()));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return fresh;
+    }
+}

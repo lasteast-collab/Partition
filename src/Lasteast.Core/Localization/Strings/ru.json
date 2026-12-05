@@ -1261,6 +1261,8 @@
   "Settings.MaskSerials": "Скрывать серийные номера дисков",
   "Settings.MonitorEnabled": "Проверять свободное место и состояние дисков в фоне, пока Lasteast открыт",
   "Settings.MonitorInterval": "Каждые",
+  "Settings.MonitorWhenClosed": "Проверять, когда Lasteast закрыт",
+  "Settings.MonitorWhenClosedHint": "Запланированная задача (только ваша учётная запись, без прав администратора) проверяет свободное место с интервалом ниже и сообщает о новых проблемах. Для проверки состояния дисков откройте приложение от имени администратора.",
   "Settings.Monitoring": "Мониторинг",
   "Settings.Notifications": "Показывать уведомления Windows о новых предупреждениях",
   "Settings.OpenLogs": "Открыть папку журналов",

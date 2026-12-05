@@ -1261,6 +1261,8 @@
   "Settings.MaskSerials": "Ocultar números de serie de los discos",
   "Settings.MonitorEnabled": "Comprobar espacio libre y salud de las unidades en segundo plano con Lasteast abierto",
   "Settings.MonitorInterval": "Cada",
+  "Settings.MonitorWhenClosed": "Seguir comprobando con Lasteast cerrado",
+  "Settings.MonitorWhenClosedHint": "Una tarea programada (solo tu cuenta, sin permisos de administrador) comprueba el espacio libre en el intervalo de abajo y avisa de problemas nuevos. La salud de las unidades requiere abrir la aplicación como administrador.",
   "Settings.Monitoring": "Supervisión",
   "Settings.Notifications": "Mostrar notificaciones de Windows para alertas nuevas",
   "Settings.OpenLogs": "Abrir carpeta de registros",

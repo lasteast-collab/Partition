@@ -801,3 +801,25 @@ public static class Batch9Tests
         Assert.True(!critical.CanDragResize);
     }
 }
+
+public static class Batch10Tests
+{
+    [Test]
+    public static void Background_check_notifies_each_problem_once_until_it_returns()
+    {
+        var state = Path.Combine(Path.GetTempPath(), "lp-mon-" + Guid.NewGuid().ToString("N"), "s.json");
+        try
+        {
+            var a = new Lasteast.Core.Health.MonitorAlert("space:C", Lasteast.Core.Health.HealthVerdict.Warning, "Mon.LowSpace");
+            var b = a with { Id = "temp:0" };
+            Assert.Equal(1, Lasteast.Core.Health.MonitorState.TakeNew(new[] { a }, state).Count);
+            Assert.Equal(0, Lasteast.Core.Health.MonitorState.TakeNew(new[] { a }, state).Count);       // still there: quiet
+            Assert.Equal("temp:0", Lasteast.Core.Health.MonitorState.TakeNew(new[] { a, b }, state).Single().Id);
+            Assert.Equal(0, Lasteast.Core.Health.MonitorState.TakeNew(Array.Empty<Lasteast.Core.Health.MonitorAlert>(), state).Count); // fixed
+            Assert.Equal(1, Lasteast.Core.Health.MonitorState.TakeNew(new[] { a }, state).Count);       // came back: notify again
+            File.WriteAllText(state, "{broken");
+            Assert.Equal(1, Lasteast.Core.Health.MonitorState.TakeNew(new[] { a }, state).Count);       // unreadable state is not fatal
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(state)!, true); }
+    }
+}

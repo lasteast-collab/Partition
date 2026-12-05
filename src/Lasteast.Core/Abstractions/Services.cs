@@ -49,3 +49,10 @@ public interface IStartupRegistration
     bool IsEnabled { get; }
     void Set(bool enabled);
 }
+
+/// <summary>A per-user scheduled check that runs while the app is closed (Windows Task Scheduler).</summary>
+public interface IBackgroundMonitorRegistration
+{
+    bool IsEnabled { get; }
+    void Set(bool enabled, int intervalMinutes);
+}

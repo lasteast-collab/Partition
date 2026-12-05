@@ -473,7 +473,37 @@ public sealed class SettingsPageViewModel : PageViewModel
     public int MonitorIntervalMinutes
     {
         get => Settings.MonitorIntervalMinutes;
-        set { if (Settings.MonitorIntervalMinutes == value) return; Settings.MonitorIntervalMinutes = value; Save(); OnPropertyChanged(); MonitorChanged?.Invoke(); }
+        set
+        {
+            if (Settings.MonitorIntervalMinutes == value) return;
+            Settings.MonitorIntervalMinutes = value; Save(); OnPropertyChanged(); MonitorChanged?.Invoke();
+            if (Settings.MonitorWhenClosed) RegisterBackground(true);
+        }
+    }
+
+    /// <summary>Scheduled check while the app is closed (null in demo / non-Windows hosts).</summary>
+    public Core.Abstractions.IBackgroundMonitorRegistration? BackgroundMonitor { get; set; }
+    public bool CanMonitorWhenClosed => BackgroundMonitor is not null;
+    public bool MonitorWhenClosed
+    {
+        get => Settings.MonitorWhenClosed;
+        set
+        {
+            if (Settings.MonitorWhenClosed == value) return;
+            if (RegisterBackground(value)) { Settings.MonitorWhenClosed = value; Save(); }
+            OnPropertyChanged();
+        }
+    }
+
+    private string? _backgroundStatus;
+    public string? BackgroundStatus { get => _backgroundStatus; private set { Set(ref _backgroundStatus, value); OnPropertyChanged(nameof(HasBackgroundStatus)); } }
+    public bool HasBackgroundStatus => _backgroundStatus is not null;
+
+    private bool RegisterBackground(bool on)
+    {
+        if (BackgroundMonitor is null) return false;
+        try { BackgroundMonitor.Set(on, Settings.MonitorIntervalMinutes); BackgroundStatus = null; return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { BackgroundStatus = ErrorText(ex); return false; }
     }
 
     public IReadOnlyList<int> LowSpaceOptions { get; } = new[] { 5, 10, 15, 20 };

@@ -57,6 +57,11 @@ Name: "{autodesktop}\Lasteast Partition"; Filename: "{app}\LasteastPartition.exe
 [Run]
 Filename: "{app}\LasteastPartition.exe"; Description: "{cm:LaunchProgram,Lasteast Partition}"; Flags: nowait postinstall skipifsilent
 
+[UninstallRun]
+; "Keep checking when the app is closed" and "Start with Windows" (current user) are removed with the program
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""Lasteast Partition\Monitor"" /F"; Flags: runhidden; RunOnceId: "DelMonitorTask"
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v LasteastPartition /f"; Flags: runhidden; RunOnceId: "DelRunKey"
+
 [UninstallDelete]
 ; settings, logs and partition-table backups in %LOCALAPPDATA% are kept on purpose (they may be needed for a restore)
 Type: filesandordirs; Name: "{app}\rescue"

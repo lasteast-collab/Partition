@@ -1261,6 +1261,8 @@
   "Settings.MaskSerials": "Mask disk serial numbers",
   "Settings.MonitorEnabled": "Check free space and drive health in the background while Lasteast is open",
   "Settings.MonitorInterval": "Every",
+  "Settings.MonitorWhenClosed": "Keep checking when Lasteast is closed",
+  "Settings.MonitorWhenClosedHint": "A scheduled task (your account only, no administrator rights) checks free space at the interval below and shows a notification for new problems. Drive health needs the app opened as administrator.",
   "Settings.Monitoring": "Monitoring",
   "Settings.Notifications": "Show Windows notifications for new alerts",
   "Settings.OpenLogs": "Open log folder",

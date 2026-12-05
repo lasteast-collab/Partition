@@ -1261,6 +1261,8 @@
   "Settings.MaskSerials": "إخفاء الأرقام التسلسلية للأقراص",
   "Settings.MonitorEnabled": "افحص المساحة الحرة وصحة المحركات في الخلفية أثناء فتح Lasteast",
   "Settings.MonitorInterval": "كل",
+  "Settings.MonitorWhenClosed": "مواصلة الفحص عند إغلاق Lasteast",
+  "Settings.MonitorWhenClosedHint": "مهمة مجدولة (لحسابك فقط، دون صلاحيات مسؤول) تفحص المساحة الحرة في الفاصل أدناه وتعرض إشعارًا بالمشكلات الجديدة. فحص صحة الأقراص يتطلب فتح التطبيق كمسؤول.",
   "Settings.Monitoring": "المراقبة",
   "Settings.Notifications": "عرض إشعارات Windows للتنبيهات الجديدة",
   "Settings.OpenLogs": "فتح مجلد السجلات",

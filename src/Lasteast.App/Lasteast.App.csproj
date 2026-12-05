@@ -28,6 +28,7 @@
     <Resource Include="Assets\logo-mark.png" />
     <Resource Include="Assets\app.ico" />
     <None Include="Assets\logo-full.jpg" CopyToOutputDirectory="Never" />
-    <SplashScreen Include="Assets\splash.png" />
+    <!-- shown from code, so the background check (--monitor-once) never flashes it -->
+    <Resource Include="Assets\splash.png" />
   </ItemGroup>
 </Project>

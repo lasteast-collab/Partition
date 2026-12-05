@@ -1261,6 +1261,8 @@
   "Settings.MaskSerials": "Masquer les numéros de série des disques",
   "Settings.MonitorEnabled": "Vérifier l’espace libre et la santé des disques en arrière-plan quand Lasteast est ouvert",
   "Settings.MonitorInterval": "Toutes les",
+  "Settings.MonitorWhenClosed": "Continuer à vérifier quand Lasteast est fermé",
+  "Settings.MonitorWhenClosedHint": "Une tâche planifiée (votre compte uniquement, sans droits administrateur) vérifie l’espace libre à l’intervalle ci-dessous et signale les nouveaux problèmes. L’état des disques nécessite d’ouvrir l’application en administrateur.",
   "Settings.Monitoring": "Surveillance",
   "Settings.Notifications": "Afficher des notifications Windows pour les nouvelles alertes",
   "Settings.OpenLogs": "Ouvrir le dossier des journaux",

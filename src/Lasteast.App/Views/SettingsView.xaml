@@ -110,6 +110,10 @@
                     <TextBlock Text="{ui:Tr Settings.Monitoring}" Style="{StaticResource Text.Section}" />
                     <CheckBox IsChecked="{Binding MonitorEnabled}" Content="{ui:Tr Settings.MonitorEnabled}" />
                     <CheckBox IsChecked="{Binding NotificationsEnabled}" Content="{ui:Tr Settings.Notifications}" Margin="0,4,0,0" />
+                    <CheckBox IsChecked="{Binding MonitorWhenClosed}" IsEnabled="{Binding CanMonitorWhenClosed}" Content="{ui:Tr Settings.MonitorWhenClosed}" Margin="0,4,0,0"
+                              ToolTip="{ui:Tr Settings.MonitorWhenClosedHint}" />
+                    <TextBlock Text="{Binding BackgroundStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Sev.High}" Margin="0,2,0,0"
+                               Visibility="{Binding HasBackgroundStatus, Converter={StaticResource BoolToVis}}" />
                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                         <TextBlock Text="{ui:Tr Settings.MonitorInterval}" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <ComboBox ItemsSource="{Binding MonitorIntervals}" SelectedItem="{Binding MonitorIntervalMinutes}" MinWidth="80" AutomationProperties.Name="{ui:Tr Settings.MonitorInterval}">

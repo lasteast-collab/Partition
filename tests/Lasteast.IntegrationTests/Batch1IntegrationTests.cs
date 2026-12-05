@@ -244,4 +244,20 @@ public static class MbrRepairIntegrationTests
         }
         finally { try { Directory.Delete(media, true); } catch { } }
     }
+
+    [Test]
+    public static Task Background_check_task_is_registered_and_removed()
+    {
+        var reg = new Lasteast.Storage.Windows.Operations.BackgroundMonitorRegistration(@"C:\Program Files\Lasteast Partition\LasteastPartition.exe");
+        try
+        {
+            reg.Set(true, 30);
+            Assert.True(reg.IsEnabled, "task registered");
+            reg.Set(true, 60); // re-registering with a new interval replaces it
+            Assert.True(reg.IsEnabled, "task re-registered");
+        }
+        finally { reg.Set(false, 0); }
+        Assert.True(!reg.IsEnabled, "task removed");
+        return Task.CompletedTask;
+    }
 }

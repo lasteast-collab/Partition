@@ -6,6 +6,9 @@
 - File recovery by content rebuilds JPEG photos split in two pieces (when they use restart markers); otherwise the
   first piece is recovered and clearly marked as partial.
 - exFAT partitions can be moved (tested on Windows).
+- Settings › Monitoring › "Keep checking when Lasteast is closed": a scheduled task under your own account checks
+  free space at the chosen interval and shows a notification once per new problem. Removed again when switched off
+  or when the app is uninstalled.
 
 ## 1.0.0-preview.3
 

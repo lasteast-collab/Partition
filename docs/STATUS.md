@@ -3,11 +3,11 @@
 Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built yet · 🚫 will not be built (see note)
 
 > **How this is verified.** Every push is built and tested on GitHub Actions (`windows-latest`): the full solution
-> including the WPF app, 178 unit tests, and 37 integration tests that run the real engine as administrator against
+> including the WPF app, 179 unit tests, and 38 integration tests that run the real engine as administrator against
 > freshly created VHDX virtual disks and read the results back through Windows (partition editing, conversions, move,
 > clone, merge, copy, wipe, FAT32→NTFS, reformat keeping files, primary↔logical, MBR boot-code repair, boot-sector repair,
 > undelete of files deleted by Windows, table restore, bcdboot onto an ESP, offline registry edit, virtual-disk tools,
-> rescue-USB writing, exFAT move, NVMe health, unbuffered benchmark, surface test), then builds the installer, installs it silently,
+> rescue-USB writing, exFAT move, background-check task registration, NVMe health, unbuffered benchmark, surface test), then builds the installer, installs it silently,
 > runs the CLI and uninstalls. Nothing in CI touches a physical disk. Rows marked 🟡 say what CI cannot exercise.
 
 ## By specification module
@@ -39,7 +39,7 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 | 16 EFI partition manager | ✅ | List, check required files, back up, restore (current ESP backed up first) |
 | 17 BitLocker assistant | ✅ | Status, recovery-key guidance; never unlocks, decrypts or reads keys |
 | 18 Virtual disk manager | ✅ | Create, attach (also read-only), detach, expand, shrink (VHDX), compact, convert VHD↔VHDX |
-| 19 Disk health monitor | 🟡 | NVMe health log, ATA SMART, Windows reliability counters, background monitoring with Windows notifications while the app runs. ATA SMART is not reachable behind most USB bridges; no SATA disk on the CI runner |
+| 19 Disk health monitor | 🟡 | NVMe health log, ATA SMART, Windows reliability counters, background monitoring with Windows notifications, also while the app is closed (per-user scheduled task; free space always, drive health only when allowed to read it). ATA SMART is not reachable behind most USB bridges; no SATA disk on the CI runner |
 | 20 Performance lab | ✅ | Sequential 1 MiB, random 4 KiB at QD1 and QD32, latency median / 99th percentile / worst, cache bypassed, history with change against the previous run, read-only surface test |
 | 21 Storage cleanup | ✅ | Temp, crash dumps, error reports, Delivery Optimization, Windows logs (30 days), old downloads (90 days, review first), Chrome/Edge/Firefox caches (refused while the browser runs), Windows Update components (DISM) |
 | 22 SSD/HDD optimization | ✅ | Retrim for SSDs, defragment for HDDs only — SSDs are never defragmented |
@@ -52,7 +52,7 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 | 29 Backup & recovery protection | ✅ | Partition table backed up and verified before every write; restore from backups |
 | 30 Command line | ✅ | inventory, scan-lost, undelete, undelete-image, bootsector, backup, bcd, account-help, rescue, op (create … clone, wipe, check, convert-fs, active; dry-run unless `--apply --confirm APPLY`), report (HTML/PDF/CSV/JSON), vdisk |
 | 31 AI assistant | ✅ | Optional, off by default, plans only, every step re-checked; never invents SMART data |
-| 32 Languages | ✅ | EN, HE, AR, FR, ES, DE, RU — 1,418 keys each, placeholder-checked, full RTL (PDF reports too) |
+| 32 Languages | ✅ | EN, HE, AR, FR, ES, DE, RU — 1,420 keys each, placeholder-checked, full RTL (PDF reports too) |
 | 33 Settings | ✅ | Language, theme, accent, safety (physical disks), monitoring interval and thresholds, notifications, start with Windows, log retention, report privacy, update check (off by default) |
 | 34 Licensing | ✅ | Free / Pro / Technician; safety, repair and recovery never gated |
 | 35 Technical requirements | ✅ | .NET 8, WPF, MVVM, Windows 10/11 x64, PerMonitorV2 |
@@ -75,7 +75,6 @@ Legend: ✅ implemented · 🟡 implemented with a stated limit · ⏳ not built
 - Moving ReFS partitions (refused: its position records are not documented well enough to patch safely). exFAT moves are supported.
 - Migration when other partitions sit between the system partitions (refused with an explanation).
 - Code signing (needs a certificate; SmartScreen may warn until then).
-- Monitoring while the app is closed (needs a service).
 
 ## Spec reconciliation
 

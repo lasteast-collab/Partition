@@ -1261,6 +1261,8 @@
   "Settings.MaskSerials": "Seriennummern maskieren",
   "Settings.MonitorEnabled": "Freien Platz und Laufwerkszustand im Hintergrund prüfen, solange Lasteast geöffnet ist",
   "Settings.MonitorInterval": "Alle",
+  "Settings.MonitorWhenClosed": "Weiter prüfen, wenn Lasteast geschlossen ist",
+  "Settings.MonitorWhenClosedHint": "Eine geplante Aufgabe (nur Ihr Konto, ohne Administratorrechte) prüft im unten gewählten Abstand den freien Speicher und meldet neue Probleme. Der Laufwerkszustand erfordert das Öffnen der App als Administrator.",
   "Settings.Monitoring": "Überwachung",
   "Settings.Notifications": "Windows-Benachrichtigungen für neue Warnungen anzeigen",
   "Settings.OpenLogs": "Protokollordner öffnen",

@@ -26,6 +26,8 @@ public sealed class AppSettings
     /// <summary>Background checks of free space and drive health while the app is open.</summary>
     public bool MonitorEnabled { get; set; } = true;
     public int MonitorIntervalMinutes { get; set; } = 30;
+    /// <summary>Keep checking (free space; health when allowed) through a scheduled task while the app is closed.</summary>
+    public bool MonitorWhenClosed { get; set; }
     /// <summary>Alert when a volume has less free space than this percentage.</summary>
     public int LowSpacePercent { get; set; } = 10;
     /// <summary>Alert above this temperature (°C); 0 = defaults (SSD 70, HDD 55).</summary>

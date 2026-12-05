@@ -1261,6 +1261,8 @@
   "Settings.MaskSerials": "הסתר מספרים סידוריים של דיסקים",
   "Settings.MonitorEnabled": "בדוק מקום פנוי ובריאות כוננים ברקע כש-Lasteast פתוח",
   "Settings.MonitorInterval": "כל",
+  "Settings.MonitorWhenClosed": "המשך לבדוק כש-Lasteast סגור",
+  "Settings.MonitorWhenClosedHint": "משימה מתוזמנת (לחשבון שלך בלבד, ללא הרשאות מנהל) בודקת שטח פנוי במרווח שלמטה ומציגה התראה על בעיות חדשות. בדיקת תקינות כוננים דורשת פתיחת האפליקציה כמנהל.",
   "Settings.Monitoring": "ניטור",
   "Settings.Notifications": "הצג התראות Windows על התראות חדשות",
   "Settings.OpenLogs": "פתח את תיקיית היומנים",
