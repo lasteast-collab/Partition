@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lasteast Partition — safe disk management for Windows</title>
+<meta name="description" content="Partitions, cloning, moving Windows to a new disk, partition and file recovery, boot repair, rescue USB and disk health — for Windows 10 and 11. Nothing changes until you review it and type APPLY.">
+<meta property="og:title" content="Lasteast Partition">
+<meta property="og:description" content="Safe disk management for Windows 10 and 11.">
+<meta property="og:image" content="https://lasteast-partition.netlify.app/og.png">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  :root {
+    --bg: #0f1724; --bg2: #152033; --card: #18243a; --line: #26344d;
+    --text: #e8eef7; --muted: #9fb0c8; --blue: #1e88e5; --blue2: #42a5f5;
+    --green: #43a047; --orange: #fb8c00; --warn: #ffb74d;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  a { color: var(--blue2); }
+  a:focus-visible, .btn:focus-visible { outline: 3px solid var(--warn); outline-offset: 3px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  header.top { border-bottom: 1px solid var(--line); background: rgba(15,23,36,.92); position: sticky; top: 0; z-index: 5; backdrop-filter: blur(6px); }
+  header.top .wrap { display: flex; align-items: center; gap: 14px; height: 64px; }
+  header.top img { width: 36px; height: 36px; }
+  header.top .name { font-weight: 700; font-size: 18px; letter-spacing: .2px; }
+  header.top .name span { color: var(--muted); font-weight: 400; }
+  header.top nav { margin-inline-start: auto; display: flex; gap: 22px; }
+  header.top nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
+  header.top nav a:hover { color: var(--text); }
+
+  .hero { padding: 72px 0 56px; background: radial-gradient(1000px 420px at 78% 10%, rgba(30,136,229,.22), transparent 70%), radial-gradient(700px 360px at 10% 90%, rgba(67,160,71,.14), transparent 70%); }
+  .hero .wrap { display: grid; grid-template-columns: 1.25fr .75fr; gap: 40px; align-items: center; }
+  .hero h1 { font-size: clamp(34px, 5vw, 52px); line-height: 1.1; margin: 0 0 16px; letter-spacing: -.5px; }
+  .hero h1 em { font-style: normal; color: var(--blue2); }
+  .hero p.lead { font-size: 19px; color: var(--muted); margin: 0 0 28px; max-width: 34em; }
+  .hero .logo { width: 100%; max-width: 300px; justify-self: center; filter: drop-shadow(0 20px 40px rgba(0,0,0,.45)); }
+  .btns { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 10px; font-weight: 600; text-decoration: none; font-size: 16px; }
+  .btn.primary { background: var(--blue); color: #fff; box-shadow: 0 8px 24px rgba(30,136,229,.35); }
+  .btn.primary:hover { background: #1976d2; }
+  .btn.ghost { border: 1px solid var(--line); color: var(--text); background: var(--bg2); }
+  .btn.ghost:hover { border-color: var(--blue2); }
+  .btn small { font-weight: 400; opacity: .8; }
+  .meta { color: var(--muted); font-size: 14px; }
+  .meta b { color: var(--text); font-weight: 600; }
+
+  .diskbar { margin-top: 34px; }
+  .diskbar .label { font-size: 13px; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .diskbar .bar { display: flex; height: 34px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+  .diskbar .bar div { display: flex; align-items: center; padding: 0 10px; font-size: 12px; white-space: nowrap; overflow: hidden; color: #fff; }
+  .p-efi { background: #5c6bc0; flex: .5; } .p-c { background: var(--blue); flex: 5; } .p-rec { background: #8e24aa; flex: 1.1; }
+  .p-d { background: var(--green); flex: 3.2; } .p-free { background: repeating-linear-gradient(45deg, #1b2840, #1b2840 6px, #213150 6px, #213150 12px); flex: 1.6; color: var(--muted) !important; }
+
+  section { padding: 64px 0; }
+  section.alt { background: var(--bg2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  h2 { font-size: 30px; margin: 0 0 10px; letter-spacing: -.3px; }
+  .sub { color: var(--muted); margin: 0 0 32px; max-width: 46em; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+  .card h3 { margin: 0 0 8px; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+
+  .safety { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px 28px; padding: 0; margin: 0; list-style: none; }
+  .safety li { padding-inline-start: 34px; position: relative; color: var(--muted); }
+  .safety li b { color: var(--text); display: block; }
+  .safety li::before { content: "✓"; position: absolute; inset-inline-start: 0; top: 1px; width: 22px; height: 22px; border-radius: 50%; background: rgba(67,160,71,.18); color: #81c784; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+
+  .notice { border: 1px solid rgba(255,183,77,.45); background: rgba(255,183,77,.08); border-radius: var(--radius); padding: 22px 24px; }
+  .notice h3 { margin: 0 0 10px; color: var(--warn); font-size: 18px; }
+  .notice ul { margin: 0; padding-inline-start: 20px; color: var(--muted); }
+  .notice li { margin: 6px 0; }
+  .notice li b { color: var(--text); }
+
+  .dl { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+  .dl .card a.btn { margin-top: 16px; max-width: 100%; overflow-wrap: anywhere; }
+  .langs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .langs span { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--text); background: var(--card); }
+
+  footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: space-between; }
+
+  @media (max-width: 820px) {
+    .hero .wrap { grid-template-columns: 1fr; }
+    .hero .logo { max-width: 200px; order: -1; }
+    .dl { grid-template-columns: 1fr; }
+    header.top nav { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <img src="logo.png" alt="">
+    <div class="name">Lasteast <span>Partition</span></div>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#safety">Safety</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/lasteast-collab/Partition">Source</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero" aria-labelledby="title">
+  <div class="wrap">
+    <div>
+      <h1 id="title">Manage your disks <em>without the fear</em> of losing data.</h1>
+      <p class="lead">Partitions, cloning, moving Windows to a new disk, partition and file recovery, boot repair, a rescue USB and disk health, for Windows 10 and 11. Nothing changes until you have seen the result and typed <b>APPLY</b>.</p>
+      <div class="btns">
+        <a class="btn primary" href="https://github.com/lasteast-collab/Partition/releases/download/v1.0.0-preview.4/LasteastPartition-1.0.0-preview.4-setup-x64.exe">⬇ Download for Windows <small>installer</small></a>
+        <a class="btn ghost" href="#download">Portable version &amp; details</a>
+      </div>
+      <div class="meta"><b>Version 1.0.0-preview.4</b> · Windows 10 / 11, 64-bit · Free for personal use</div>
+
+      <div class="diskbar" aria-hidden="true">
+        <div class="label"><span>Disk 0 · 1 TB SSD (illustration)</span><span>Preview before you apply</span></div>
+        <div class="bar">
+          <div class="p-efi">EFI</div><div class="p-c">C: Windows</div><div class="p-rec">Recovery</div><div class="p-d">D: Data</div><div class="p-free">Free</div>
+        </div>
+      </div>
+    </div>
+    <img class="logo" src="logo.png" alt="Lasteast Partition logo">
+  </div>
+</section>
+
+<section id="features" aria-labelledby="f-title">
+  <div class="wrap">
+    <h2 id="f-title">Everything for your disks, in one place</h2>
+    <p class="sub">Each change is planned first, shown as a before-and-after picture of the disk, and only then carried out step by step, with every step checked.</p>
+    <div class="grid">
+      <div class="card"><h3><span class="dot" style="background:var(--blue)"></span>Partitions</h3><p>Create, delete, resize (also by dragging on the disk map), move, format, label, change letters, hide and check partitions.</p></div>
+      <div class="card"><h3><span class="dot" style="background:var(--green)"></span>Convert &amp; clone</h3><p>MBR ↔ GPT without losing data, NTFS / FAT32 conversion, and disk or partition cloning, also to a smaller disk.</p></div>
+      <div class="card"><h3><span class="dot" style="background:var(--orange)"></span>Move Windows to a new disk</h3><p>Copies only what Windows needs to start. Works with a smaller SSD by preparing the old disk first.</p></div>
+      <div class="card"><h3><span class="dot" style="background:#8e24aa"></span>Partition &amp; file recovery</h3><p>Finds lost partitions, restores deleted files from NTFS, FAT32 and exFAT, and finds photos and documents by their content.</p></div>
+      <div class="card"><h3><span class="dot" style="background:#5c6bc0"></span>Boot repair &amp; rescue USB</h3><p>Rebuild boot files, repair the boot sector, and make a Windows PE rescue USB from Microsoft's own ADK, with Secure Boot left on.</p></div>
+      <div class="card"><h3><span class="dot" style="background:#26a69a"></span>Disk health</h3><p>Reads SMART and NVMe health, warns about problems, and can keep checking free space while the app is closed.</p></div>
+      <div class="card"><h3><span class="dot" style="background:#ef5350"></span>Cleanup &amp; speed</h3><p>Find what fills a disk, clean safely, benchmark drives and keep a history. Never defragments an SSD.</p></div>
+      <div class="card"><h3><span class="dot" style="background:#fdd835"></span>Technician tools</h3><p>Full reports (also as PDF), saved workflows, a command-line version and an account-recovery guide that uses only Microsoft's supported methods.</p></div>
+    </div>
+    <div style="margin-top:28px">
+      <div class="meta">Available in seven languages, including right-to-left:</div>
+      <div class="langs"><span>English</span><span lang="he">עברית</span><span lang="ar">العربية</span><span lang="fr">Français</span><span lang="es">Español</span><span lang="de">Deutsch</span><span lang="ru">Русский</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="safety" class="alt" aria-labelledby="s-title">
+  <div class="wrap">
+    <h2 id="s-title">Built so that mistakes don't cost you data</h2>
+    <p class="sub">Safety features are never locked behind a paid edition.</p>
+    <ul class="safety">
+      <li><b>Preview, then type APPLY</b>Nothing is written until you've reviewed the before-and-after layout and confirmed.</li>
+      <li><b>Backups and checks at every step</b>The partition table is saved before each change, every step is verified, and work stops at the first problem.</li>
+      <li><b>Physical disks locked by default</b>Real disks stay read-only until you allow changes in Settings › Safety.</li>
+      <li><b>Recovery never overwrites what it rescues</b>Recovered files are never written to the disk they come from.</li>
+      <li><b>Honest health readings</b>Only what the drive itself reports is shown; unknown stays unknown.</li>
+      <li><b>No security bypasses</b>No password, BitLocker or Microsoft-account bypass, and no reading of credentials.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="download" aria-labelledby="d-title">
+  <div class="wrap">
+    <h2 id="d-title">Download</h2>
+    <p class="sub">Version 1.0.0-preview.4 · Windows 10 or 11, 64-bit · no .NET installation needed.</p>
+    <div class="dl">
+      <div class="card">
+        <h3>Installer</h3>
+        <p>Installs Lasteast Partition with Start-menu shortcuts and an uninstaller. Recommended for most people.</p>
+        <a class="btn primary" href="https://github.com/lasteast-collab/Partition/releases/download/v1.0.0-preview.4/LasteastPartition-1.0.0-preview.4-setup-x64.exe">⬇ LasteastPartition-1.0.0-preview.4-setup-x64.exe</a>
+      </div>
+      <div class="card">
+        <h3>Portable (zip)</h3>
+        <p>Unzip and run, nothing installed. Also includes <code>lasteast.exe</code>, the command-line version.</p>
+        <a class="btn ghost" href="https://github.com/lasteast-collab/Partition/releases/download/v1.0.0-preview.4/LasteastPartition-1.0.0-preview.4-portable-x64.zip">⬇ LasteastPartition-1.0.0-preview.4-portable-x64.zip</a>
+      </div>
+    </div>
+
+    <div class="notice" role="note">
+      <h3>This is a preview. Please read before you start.</h3>
+      <ul>
+        <li><b>Windows may warn you.</b> The app isn't code-signed yet, so SmartScreen can show "Windows protected your PC". Click <b>More info → Run anyway</b> if you downloaded it from this page.</li>
+        <li><b>Try it on a spare disk first.</b> Every feature is tested automatically on virtual disks, but not yet on every kind of real hardware. Keep a backup of anything important.</li>
+        <li><b>Run it as administrator</b> to make changes, recover files and read drive health. Without it, you can only look at your disks.</li>
+      </ul>
+    </div>
+
+    <p class="meta" style="margin-top:22px">All releases and release notes: <a href="https://github.com/lasteast-collab/Partition/releases">GitHub releases</a> · What is finished and what isn't: <a href="https://github.com/lasteast-collab/Partition/blob/main/docs/STATUS.md">status page</a> · <a href="https://github.com/lasteast-collab/Partition/blob/main/docs/SAFETY.md">safety details</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>© 2026 Lasteast · Lasteast Partition</div>
+    <div>Free edition for personal use · <a href="https://github.com/lasteast-collab/Partition/blob/main/LICENSE.txt">License</a> · <a href="https://github.com/lasteast-collab/Partition">Source on GitHub</a></div>
+  </div>
+</footer>
+
+</body>
+</html>

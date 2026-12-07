@@ -80,6 +80,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $files = Get-ChildItem artifacts/*-setup-x64.exe, artifacts/*-portable-x64.zip | ForEach-Object FullName
-          gh release create $env:GITHUB_REF_NAME @files --title "Lasteast Partition $env:GITHUB_REF_NAME" --notes-file CHANGELOG.md --prerelease
+          # A release published by hand on GitHub (which creates the tag) already exists: attach the files to it.
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) { gh release upload $env:GITHUB_REF_NAME @files --clobber }
+          else { gh release create $env:GITHUB_REF_NAME @files --title "Lasteast Partition $env:GITHUB_REF_NAME" --notes-file CHANGELOG.md --prerelease }
+          if ($LASTEXITCODE -ne 0) { throw "release upload failed" }
     permissions:
       contents: write
