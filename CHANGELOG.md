@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-preview.5
 
 - **Lasteast Rescue on this PC, without a USB drive** (Boot & Rescue Media): the same rescue system as the USB is
   stored on an internal NTFS volume and added to the Windows boot menu; Windows stays the default and the menu waits

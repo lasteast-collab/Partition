@@ -6,7 +6,7 @@ Safe disk and partition management for Windows 10/11 (x64): partitions, conversi
 file recovery, boot repair and rescue media, disk health, and technician tools — in English, עברית, العربية, Français,
 Español, Deutsch and Русский. C# / .NET 8 / WPF / MVVM.
 
-**Status: 1.0.0-preview.4** — all roadmap phases implemented. See [`docs/STATUS.md`](docs/STATUS.md) for exactly what is
+**Status: 1.0.0-preview.5** — all roadmap phases implemented. See [`docs/STATUS.md`](docs/STATUS.md) for exactly what is
 done, partial (🟡) or not built, and why.
 
 ## Safety model
