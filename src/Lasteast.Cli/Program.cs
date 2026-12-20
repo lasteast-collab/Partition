@@ -62,6 +62,7 @@ internal static partial class Cli
                 "op" => await Op(args),
                 "report" => await Report(args),
                 "vdisk" => VDisk(args),
+                "rescue-boot" => await RescueBoot(args),
                 _ => Unknown(args[0]),
             };
         }
@@ -84,12 +85,36 @@ internal static partial class Cli
         Console.WriteLine("  bcd                                                 show boot entries (read-only)");
         Console.WriteLine("  account-help [--lang en|he|ar|fr|es|de|ru]           supported ways to regain access to Windows");
         Console.WriteLine("  rescue                                              interactive rescue menu");
+        Console.WriteLine("  rescue-boot status | remove                         Lasteast Rescue in this PC's boot menu (install from the app)");
         Console.WriteLine("  op <disk> <kind> key=value... [--apply --confirm APPLY] [--allow-physical]");
         Console.WriteLine("        kinds: " + string.Join(", ", Lasteast.Core.Operations.OperationParser.Kinds) + "  (dry-run unless --apply)");
         Console.WriteLine("        e.g. op 2 create offset=1MiB size=20GB fs=NTFS label=Data letter=G");
         Console.WriteLine("  report --html|--pdf|--csv|--json <file> [--show-serials]   technician report");
         Console.WriteLine("  vdisk create <file.vhdx> <size> [--fixed] | attach <file> | detach <file>");
         Console.WriteLine("'op' applies changes only with --apply --confirm APPLY, through the same checks, backup and verification as the app.");
+    }
+
+    /// <summary>Shows or removes Lasteast Rescue installed on this PC. Installing needs the image built from the ADK, so it is done in the app.</summary>
+    private static async Task<int> RescueBoot(string[] args)
+    {
+        var installer = new Lasteast.Storage.Windows.Operations.RescueOnDiskInstaller();
+        var log = new Progress<string>(Console.WriteLine);
+        switch (args.ElementAtOrDefault(1))
+        {
+            case "status":
+                var st = await installer.StatusAsync();
+                if (!st.Installed) { Console.WriteLine("Lasteast Rescue is not in this PC's boot menu."); return 0; }
+                foreach (var e in st.Entries) Console.WriteLine($"{e.Id}  {e.Device}");
+                if (st.State is { } s) Console.WriteLine($"Installed {s.Installed.LocalDateTime:g}, level {s.Level}, menu wait {s.Timeout} s (was {s.PreviousTimeout?.ToString() ?? "?"}).");
+                return 0;
+            case "remove":
+                var n = await installer.RemoveAsync(log);
+                Console.WriteLine(n == 0 ? "Nothing to remove." : $"Removed {n} boot entr{(n == 1 ? "y" : "ies")}.");
+                return 0;
+            default:
+                Console.Error.WriteLine("usage: lasteast rescue-boot status | remove");
+                return 2;
+        }
     }
 
     private static int Unknown(string cmd)

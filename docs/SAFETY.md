@@ -33,4 +33,6 @@ refuses to close while operations run; every attempt — including refused ones 
 Implemented exactly as the specification constrains it: guidance and supported Microsoft paths only
 (Microsoft account recovery, password reset disk, another administrator, domain admin, Reset this PC/reinstall), plus a backup wizard for accessible, unencrypted data.
 Lasteast will **not** include offline password removal, SAM/registry editing, credential extraction, or any bypass of Microsoft-account, domain or BitLocker protection.
-The rescue environment will be built on Windows PE via the Windows ADK under its licence terms.
+The rescue environment is built on Windows PE from the user's own Windows ADK under its licence terms and is never redistributed.
+
+**Rescue on this PC (boot menu, no USB).** The image is added with Microsoft's documented RAM-disk method and the Microsoft-signed loader, so Secure Boot stays on; no integrity checks, test signing or default entry are changed. The BCD store is exported before every change and a half-finished install is rolled back. BitLocker protection of the Windows volume is suspended for one restart before boot-menu changes, as Microsoft advises, and resumes by itself; "Restart into Lasteast Rescue" does not suspend it, so an encrypted C: stays locked in the rescue system until the owner enters the recovery key. The image is never placed on a BitLocker-encrypted volume.

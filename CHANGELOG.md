@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Lasteast Rescue on this PC, without a USB drive** (Boot & Rescue Media): the same rescue system as the USB is
+  stored on an internal NTFS volume and added to the Windows boot menu; Windows stays the default and the menu waits
+  a few seconds (your choice). "Restart into Lasteast Rescue" starts it once with a full restart. The boot
+  configuration is backed up before every change, BitLocker is suspended for one restart as Microsoft advises, and
+  the volume must not be BitLocker-encrypted (the boot manager reads the image before anything is unlocked).
+  Removing it, or uninstalling Lasteast, removes the entry and its files and puts the menu wait back.
+- The rescue menu warns when Windows on a disk was hibernated or shut down with Fast Startup, because changing its
+  disks from the rescue system could then lose data.
+- `lasteast rescue-boot status | remove` on the command line.
+
 ## 1.0.0-preview.4
 
 - Resize by dragging: drag a partition's right edge on the disk map; the new size opens in the editor for review.

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Lasteast.Core.Backup;
 using Lasteast.Core.Boot;
+using Lasteast.Core.Info;
 using Lasteast.Core.Models;
 using Lasteast.Core.Operations;
 using Lasteast.Core.PartitionTables;
@@ -299,5 +300,122 @@ public static class DriveLayoutWriterTests
                 Assert.Equal((uint?)0x12345678, layout.MbrSignature);
             }
         }
+    }
+
+    // ---------------------------------------------------------------- Lasteast Rescue on this PC
+
+    private const string RescueBcd = """
+        Windows Boot Manager
+        --------------------
+        identifier              {9dea862c-5cdd-4e70-acc1-f32b344d4795}
+        device                  partition=\Device\HarddiskVolume1
+        displayorder            {11111111-1111-1111-1111-111111111111}
+                                {22222222-2222-2222-2222-222222222222}
+        timeout                 5
+
+        Windows Boot Loader
+        -------------------
+        identifier              {11111111-1111-1111-1111-111111111111}
+        device                  partition=C:
+        path                    \WINDOWS\system32\winload.efi
+        description             Windows 11
+        recoverysequence        {44444444-4444-4444-4444-444444444444}
+
+        Windows Boot Loader
+        -------------------
+        identifier              {22222222-2222-2222-2222-222222222222}
+        device                  ramdisk=[C:]\Lasteast\Rescue\boot.wim,{33333333-3333-3333-3333-333333333333}
+        path                    \windows\system32\boot\winload.efi
+        description             Lasteast Rescue
+        osdevice                ramdisk=[C:]\Lasteast\Rescue\boot.wim,{33333333-3333-3333-3333-333333333333}
+        systemroot              \windows
+        winpe                   Yes
+
+        Windows Boot Loader
+        -------------------
+        identifier              {44444444-4444-4444-4444-444444444444}
+        device                  ramdisk=[\Device\HarddiskVolume4]\Recovery\WindowsRE\Winre.wim,{55555555-5555-5555-5555-555555555555}
+        description             Windows Recovery Environment
+        osdevice                ramdisk=[\Device\HarddiskVolume4]\Recovery\WindowsRE\Winre.wim,{55555555-5555-5555-5555-555555555555}
+        winpe                   Yes
+
+        Windows Boot Loader
+        -------------------
+        identifier              {66666666-6666-6666-6666-666666666666}
+        device                  ramdisk=[\Device\HarddiskVolume3]\LASTEAST\RESCUE\BOOT.WIM,{77777777-7777-7777-7777-777777777777}
+        description             renamed by the user
+        """;
+
+    [Test]
+    public static void Rescue_entries_are_found_by_their_image_never_windows_recovery()
+    {
+        var entries = BcdParser.Parse(RescueBcd);
+        var found = RescueOnDisk.Find(entries);
+        Assert.Equal(2, found.Count);
+        Assert.Equal("{22222222-2222-2222-2222-222222222222}", found[0].Id);
+        Assert.Equal("{33333333-3333-3333-3333-333333333333}", found[0].OptionsId);
+        Assert.Equal('C', found[0].Volume!.Value);
+        Assert.Equal("{66666666-6666-6666-6666-666666666666}", found[1].Id);
+        Assert.True(found[1].Volume is null, "a volume without a letter is reported without one");
+        Assert.True(found.All(f => !f.Device.Contains("Winre", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(5, RescueOnDisk.MenuTimeout(entries)!.Value);
+    }
+
+    [Test]
+    public static void Created_identifier_is_read_from_any_language()
+    {
+        Assert.Equal("{0a1b2c3d-0000-4000-8000-00000000abcd}", RescueOnDisk.CreatedId("The entry {0A1B2C3D-0000-4000-8000-00000000ABCD} was successfully created.\r\n"));
+        Assert.Equal("{0a1b2c3d-0000-4000-8000-00000000abcd}", RescueOnDisk.CreatedId("Der Eintrag {0a1b2c3d-0000-4000-8000-00000000abcd} wurde erfolgreich erstellt."));
+        Assert.Equal("{0a1b2c3d-0000-4000-8000-00000000abcd}", RescueOnDisk.CreatedId("הרשומה {0a1b2c3d-0000-4000-8000-00000000abcd} נוצרה בהצלחה."));
+        Assert.True(RescueOnDisk.CreatedId("The operation completed successfully.") is null);
+        Assert.True(RescueOnDisk.CreatedId("{0a1b2c3d-0000-4000-8000-00000000abcd} {0a1b2c3d-0000-4000-8000-00000000abce}") is null, "ambiguous");
+    }
+
+    [Test]
+    public static void Rescue_entry_commands_use_the_signed_loader_for_the_firmware_and_weaken_nothing()
+    {
+        const string e = "{aaaaaaaa-0000-0000-0000-000000000001}", o = "{bbbbbbbb-0000-0000-0000-000000000002}";
+        var uefi = RescueOnDisk.EntryCommands(e, o, 'd', FirmwareKind.Uefi);
+        Assert.True(uefi.Contains($"/set {e} device ramdisk=[D:]\\Lasteast\\Rescue\\boot.wim,{o}"));
+        Assert.True(uefi.Contains($"/set {e} osdevice ramdisk=[D:]\\Lasteast\\Rescue\\boot.wim,{o}"));
+        Assert.True(uefi.Contains($"/set {e} path \\windows\\system32\\boot\\winload.efi"));
+        Assert.True(uefi.Contains($"/set {e} winpe yes"));
+        Assert.Equal($"/displayorder {e} /addlast", uefi[^1]);
+        Assert.True(RescueOnDisk.EntryCommands(e, o, 'D', FirmwareKind.Bios).Contains($"/set {e} path \\windows\\system32\\boot\\winload.exe"));
+        // no command touches the default entry, integrity checks, test signing or Secure Boot
+        foreach (var c in uefi.Concat(RescueOnDisk.OptionsCommands(o, 'D')))
+            Assert.True(!c.Contains("/default") && !c.Contains("nointegritychecks") && !c.Contains("testsigning") && !c.Contains("{current}"), c);
+        Assert.True(RescueOnDisk.OptionsCommands(o, 'd').SequenceEqual(new[] { $"/set {o} ramdisksdidevice partition=D:", $"/set {o} ramdisksdipath \\Lasteast\\Rescue\\boot.sdi" }));
+        Assert.Throws<ArgumentException>(() => RescueOnDisk.EntryCommands(e, o, 'D', FirmwareKind.Unknown));
+    }
+
+    [Test]
+    public static void Rescue_volume_must_be_internal_ntfs_unencrypted_with_room()
+    {
+        var disk = Fixtures.Disk(Fixtures.Real(), 0) with { Bus = BusKind.Sata };
+        var c = disk.Partitions.First(p => p.Volume?.IsWindowsVolume == true);
+        var big = c with { Volume = c.Volume! with { FileSystem = "NTFS", FreeBytes = 50UL << 30 } };
+        var off = new BitLockerVolume("x", c.Volume!.DriveLetter, BitLockerProtection.Off, "FullyDecrypted", false, null, 0);
+        const ulong img = 700UL << 20;
+        Assert.Equal(0, RescueOnDisk.Problems(disk, big, off, img).Count);
+        Assert.Equal(0, RescueOnDisk.Problems(disk, big, null, img).Count);
+        Assert.True(RescueOnDisk.Problems(disk, big, off with { Protection = BitLockerProtection.On }, img).Contains("RescuePc.Problem.Encrypted"));
+        Assert.True(RescueOnDisk.Problems(disk, big, off with { Protection = BitLockerProtection.Off, PercentEncrypted = 40 }, img).Contains("RescuePc.Problem.Encrypted"), "still decrypting");
+        Assert.True(RescueOnDisk.Problems(disk, big, off with { Protection = BitLockerProtection.Unknown }, img).Contains("RescuePc.Problem.Encrypted"), "unknown counts as encrypted");
+        Assert.True(RescueOnDisk.Problems(disk, big with { Volume = big.Volume! with { FileSystem = "FAT32" } }, off, img).Contains("RescuePc.Problem.NotNtfs"));
+        Assert.True(RescueOnDisk.Problems(disk, big with { Volume = big.Volume! with { FreeBytes = 800UL << 20 } }, off, img).Contains("RescuePc.Problem.NoSpace"));
+        Assert.True(RescueOnDisk.Problems(disk, big with { Volume = big.Volume! with { DriveLetter = null } }, off, img).Contains("RescuePc.Problem.NoLetter"));
+        Assert.True(RescueOnDisk.Problems(disk with { Bus = BusKind.Usb }, big, off, img).Contains("RescuePc.Problem.NotInternal"));
+        Assert.True(RescueOnDisk.Problems(disk with { Bus = BusKind.FileBackedVirtual }, big, off, img).Contains("RescuePc.Problem.NotInternal"), "a virtual disk file");
+    }
+
+    [Test]
+    public static void Hibernated_windows_is_recognised_from_hiberfil_header()
+    {
+        Assert.True(RescueOnDisk.IsHibernationImage("HIBR\0\0\0\0"u8));
+        Assert.True(RescueOnDisk.IsHibernationImage("hibr"u8));
+        Assert.True(!RescueOnDisk.IsHibernationImage("wake"u8));
+        Assert.True(!RescueOnDisk.IsHibernationImage(new byte[] { 0, 0, 0, 0 }));
+        Assert.True(!RescueOnDisk.IsHibernationImage("HIB"u8));
     }
 }

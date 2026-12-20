@@ -73,6 +73,9 @@ public sealed class BootRecoveryPageViewModel : PageViewModel
         });
         BuildIsoCommand = new AsyncRelayCommand(BuildIsoAsync, ex => { Err(ex); Building = false; });
         CreateUsbCommand = new AsyncRelayCommand(CreateUsbAsync, ex => { Err(ex); Building = false; });
+        InstallRescuePcCommand = new AsyncRelayCommand(InstallRescuePcAsync, ex => { Err(ex); Building = false; _ = LoadRescuePcAsync(); });
+        RemoveRescuePcCommand = new AsyncRelayCommand(RemoveRescuePcAsync, ex => { Err(ex); Building = false; _ = LoadRescuePcAsync(); });
+        RestartRescuePcCommand = new AsyncRelayCommand(RestartRescuePcAsync, Err);
         foreach (var c in RescueComponents.Full.Except(RescueComponents.Standard))
             CustomComponents.Add(new ComponentChoice(c));
         _err = Err;
@@ -319,6 +322,125 @@ public sealed class BootRecoveryPageViewModel : PageViewModel
         Building = false;
     }
 
+    // ---- Lasteast Rescue on this PC (no USB)
+
+    /// <summary>Set by the app; null in sample mode.</summary>
+    public IRescueOnDiskInstaller? RescuePc { get; set; }
+    public Core.Info.ISystemInfoProvider? SystemInfo { get; set; }
+    public AsyncRelayCommand InstallRescuePcCommand { get; }
+    public AsyncRelayCommand RemoveRescuePcCommand { get; }
+    public AsyncRelayCommand RestartRescuePcCommand { get; }
+
+    /// <summary>A volume that could hold the rescue image, with the reasons it can't (if any).</summary>
+    public sealed record VolumeChoice(char Letter, string Text, bool Usable);
+
+    public ObservableCollection<VolumeChoice> RescuePcVolumes { get; } = new();
+    private VolumeChoice? _rescuePcVolume;
+    public VolumeChoice? RescuePcVolume { get => _rescuePcVolume; set => Set(ref _rescuePcVolume, value); }
+    public IReadOnlyList<int> RescuePcSecondsChoices => RescueOnDisk.MenuSeconds;
+    private int _rescuePcSeconds = RescueOnDisk.DefaultMenuSeconds;
+    public int RescuePcSeconds { get => _rescuePcSeconds; set => Set(ref _rescuePcSeconds, value); }
+    private RescuePcStatus? _rescuePcState;
+    public bool RescuePcInstalled => _rescuePcState?.Installed == true;
+    public bool RescuePcAvailable => RescuePc is not null && _inv is { IsSampleData: false, IsElevated: true };
+    public bool HasRescuePcVolume => RescuePcVolumes.Any(v => v.Usable);
+
+    public string RescuePcStatusText
+    {
+        get
+        {
+            if (!RescuePcAvailable) return L("RescuePc.Unavailable");
+            if (_rescuePcState is null) return "";
+            if (!_rescuePcState.Installed) return L("RescuePc.NotInstalled") + (HasRescuePcVolume ? "" : " " + L("RescuePc.NoVolume"));
+            var e = _rescuePcState.Entries[0];
+            return e.Volume is { } v && _rescuePcState.State is { } st
+                ? Loc.Instance.Format("RescuePc.InstalledOn", v, st.Installed.LocalDateTime.ToString("g"))
+                : L("RescuePc.InstalledUnknown");
+        }
+    }
+
+    /// <summary>The image is about this big at the Full level; the installer checks the real size again.</summary>
+    private const ulong ImageEstimate = 700UL << 20;
+    private IReadOnlyList<Core.Info.BitLockerVolume>? _bitLocker;
+
+    private async Task LoadRescuePcAsync()
+    {
+        if (!RescuePcAvailable) { NotifyRescuePc(); return; }
+        try
+        {
+            if (SystemInfo is not null) _bitLocker ??= await SystemInfo.BitLockerAsync();
+        }
+        catch (Exception) { _bitLocker = null; }
+        var keep = _rescuePcVolume?.Letter;
+        RescuePcVolumes.Clear();
+        foreach (var d in _inv!.Disks)
+            foreach (var p in d.Partitions.Where(p => p.Volume?.DriveLetter is not null).OrderBy(p => p.Volume!.DriveLetter))
+            {
+                var v = p.Volume!;
+                var bl = _bitLocker?.FirstOrDefault(b => b.DriveLetter == v.DriveLetter);
+                var problems = RescueOnDisk.Problems(d, p, bl, ImageEstimate);
+                var text = $"{v.DriveLetter}:  {v.Label}  ·  {Loc.Instance.Format("RescuePc.Free", Size(v.FreeBytes))}  ·  {L("Common.Disk")} {d.Number}";
+                if (problems.Count > 0) text += "  —  " + string.Join(", ", problems.Select(L));
+                RescuePcVolumes.Add(new VolumeChoice(v.DriveLetter!.Value, text, problems.Count == 0));
+            }
+        var sys = char.ToUpperInvariant(Environment.SystemDirectory.FirstOrDefault('C'));
+        RescuePcVolume = RescuePcVolumes.FirstOrDefault(v => v.Letter == keep && v.Usable)
+                         ?? RescuePcVolumes.FirstOrDefault(v => v.Letter == sys && v.Usable)
+                         ?? RescuePcVolumes.FirstOrDefault(v => v.Usable);
+        try { _rescuePcState = await RescuePc!.StatusAsync(); }
+        catch (Exception ex) { _rescuePcState = null; Status = ex is OperationFailedException o ? Loc.Instance.Format(o.Key, o.Detail ?? "") : ex.Message; }
+        NotifyRescuePc();
+    }
+
+    private void NotifyRescuePc()
+    {
+        OnPropertyChanged(nameof(RescuePcAvailable));
+        OnPropertyChanged(nameof(RescuePcInstalled));
+        OnPropertyChanged(nameof(HasRescuePcVolume));
+        OnPropertyChanged(nameof(RescuePcStatusText));
+    }
+
+    private async Task InstallRescuePcAsync()
+    {
+        if (!RescuePcAvailable) { Status = L("RescuePc.Unavailable"); return; }
+        var v = _rescuePcVolume;
+        if (v is null || !v.Usable) { Status = L("RescuePc.NoVolume"); return; }
+        if (!_shell.Confirm(L("RescuePc.Title"), Loc.Instance.Format("RescuePc.Confirm", v.Letter, _rescuePcSeconds))) return;
+        Building = true;
+        RescueLog.Clear();
+        _cts = new CancellationTokenSource();
+        var log = new Progress<string>(l => { RescueLog.Add(l); while (RescueLog.Count > 400) RescueLog.RemoveAt(0); });
+        try
+        {
+            var folder = await _rescue.BuildMediaFolderAsync(MediaCache, Options, log, _cts.Token);
+            await RescuePc!.InstallAsync(v.Letter, folder, _inv!.Firmware, _rescuePcSeconds, _level.ToString(), log, _cts.Token);
+            Status = L("RescuePc.Done");
+        }
+        catch (OperationCanceledException) { Status = L("LostP.Cancelled"); }
+        Building = false;
+        await LoadRescuePcAsync();
+    }
+
+    private async Task RemoveRescuePcAsync()
+    {
+        if (RescuePc is null || !RescuePcInstalled) return;
+        if (!_shell.Confirm(L("RescuePc.Title"), L("RescuePc.ConfirmRemove"))) return;
+        Building = true;
+        RescueLog.Clear();
+        var log = new Progress<string>(l => RescueLog.Add(l));
+        var n = await RescuePc.RemoveAsync(log);
+        Status = Loc.Instance.Format("RescuePc.Removed", n);
+        Building = false;
+        await LoadRescuePcAsync();
+    }
+
+    private async Task RestartRescuePcAsync()
+    {
+        if (RescuePc is null || _rescuePcState is not { Installed: true } st) return;
+        if (!_shell.Confirm(L("RescuePc.Title"), L("RescuePc.ConfirmRestart"))) return;
+        await RescuePc.RestartIntoAsync(st.Entries[0].Id);
+    }
+
     public override void Refresh(AppState state)
     {
         base.Refresh(state);
@@ -339,6 +461,7 @@ public sealed class BootRecoveryPageViewModel : PageViewModel
         OnPropertyChanged(nameof(UsbDisk));
         OnPropertyChanged(nameof(UsbInfo));
         OnPropertyChanged(nameof(HasUsbDisks));
+        _ = LoadRescuePcAsync();
         OnPropertyChanged(nameof(RescueLevels));
         OnPropertyChanged(nameof(SelectedLevel));
         Backups.Clear();

@@ -80,6 +80,7 @@ public partial class App : Application
         // browser caches are skipped while their browser runs
         Lasteast.Core.Cleanup.CleanupService.IsProcessRunning = name => System.Diagnostics.Process.GetProcessesByName(name).Length > 0;
         if (!demo) vm.AccountPage.Scanner = new Lasteast.Storage.Windows.Detection.WindowsInstallationProbe();
+        if (!demo) vm.BootPage.RescuePc = new Lasteast.Storage.Windows.Operations.RescueOnDiskInstaller(_log);
         if (Environment.ProcessPath is { } exe && !demo)
         {
             vm.SettingsPage.Startup = new Lasteast.Storage.Windows.Operations.WindowsStartupRegistration(exe);

@@ -149,6 +149,35 @@
                         <Button Style="{StaticResource Button.Outline}" Command="{Binding CancelBuildCommand}" Content="{ui:Tr Editor.Cancel}" Padding="12,6"
                                 Visibility="{Binding Building, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
+                    <TextBlock Text="{ui:Tr RescuePc.Title}" FontWeight="SemiBold" Margin="0,8,0,4" />
+                    <TextBlock Text="{ui:Tr RescuePc.Intro}" Style="{StaticResource Text.Muted}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding RescuePcStatusText}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <StackPanel Visibility="{Binding RescuePcAvailable, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <TextBlock Text="{ui:Tr RescuePc.Volume}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox ItemsSource="{Binding RescuePcVolumes}" SelectedItem="{Binding RescuePcVolume}" DisplayMemberPath="Text" MinWidth="380"
+                                      AutomationProperties.Name="{ui:Tr RescuePc.Volume}">
+                                <ComboBox.ItemContainerStyle>
+                                    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                                        <Setter Property="IsEnabled" Value="{Binding Usable}" />
+                                    </Style>
+                                </ComboBox.ItemContainerStyle>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="{ui:Tr RescuePc.Seconds}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox ItemsSource="{Binding RescuePcSecondsChoices}" SelectedItem="{Binding RescuePcSeconds}" MinWidth="70"
+                                      AutomationProperties.Name="{ui:Tr RescuePc.Seconds}" />
+                        </StackPanel>
+                        <TextBlock Text="{ui:Tr RescuePc.FastStartup}" TextWrapping="Wrap" Foreground="{DynamicResource Sev.High}" Margin="0,0,0,6" />
+                        <WrapPanel Margin="0,0,0,8">
+                            <Button Style="{StaticResource Button.Accent}" Command="{Binding InstallRescuePcCommand}" Content="{ui:Tr RescuePc.Install}" Padding="12,6" Margin="0,0,8,4" />
+                            <Button Style="{StaticResource Button.Outline}" Command="{Binding RestartRescuePcCommand}" Content="{ui:Tr RescuePc.Restart}" Padding="12,6" Margin="0,0,8,4"
+                                    Visibility="{Binding RescuePcInstalled, Converter={StaticResource BoolToVis}}" />
+                            <Button Style="{StaticResource Button.Outline}" Command="{Binding RemoveRescuePcCommand}" Content="{ui:Tr RescuePc.Remove}" Padding="12,6" Margin="0,0,8,4"
+                                    Visibility="{Binding RescuePcInstalled, Converter={StaticResource BoolToVis}}" />
+                        </WrapPanel>
+                    </StackPanel>
                     <ItemsControl ItemsSource="{Binding RescueLog}" Focusable="False" MaxHeight="220">
                         <ItemsControl.Template><ControlTemplate><ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter /></ScrollViewer></ControlTemplate></ItemsControl.Template>
                         <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>

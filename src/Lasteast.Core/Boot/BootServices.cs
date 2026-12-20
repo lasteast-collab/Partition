@@ -1,3 +1,4 @@
+using Lasteast.Core.Models;
 namespace Lasteast.Core.Boot;
 
 /// <summary>Read-mostly boot tools of the running Windows (bcdedit, the EFI system partition).</summary>
@@ -82,3 +83,21 @@ public interface IRescueMediaBuilder
     Task<string> BuildMediaFolderAsync(string folder, RescueMediaOptions options, IProgress<string> log, CancellationToken ct);
 }
 
+
+/// <summary>Lasteast Rescue entries in the boot menu of this PC, and what was recorded when it was installed.</summary>
+public sealed record RescuePcStatus(IReadOnlyList<RescueOnDisk.Entry> Entries, RescueOnDisk.State? State)
+{
+    public bool Installed => Entries.Count > 0;
+}
+
+/// <summary>Puts the rescue image on an internal volume and adds it to the Windows boot menu (see <see cref="RescueOnDisk"/>).</summary>
+public interface IRescueOnDiskInstaller
+{
+    Task<RescuePcStatus> StatusAsync();
+    /// <summary>Copies <c>sources\boot.wim</c> and <c>boot\boot.sdi</c> from <paramref name="mediaFolder"/> and adds the boot entry. A previous installation is replaced.</summary>
+    Task InstallAsync(char volume, string mediaFolder, FirmwareKind firmware, int menuSeconds, string level, IProgress<string> log, CancellationToken ct);
+    /// <summary>Removes every Lasteast Rescue entry and its files, and puts the menu wait back. Returns the number of entries removed.</summary>
+    Task<int> RemoveAsync(IProgress<string> log);
+    /// <summary>Starts Lasteast Rescue once at the next start, then restarts the PC (a full restart, not Fast Startup).</summary>
+    Task RestartIntoAsync(string entryId);
+}

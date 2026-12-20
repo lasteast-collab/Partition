@@ -105,7 +105,7 @@ public sealed class MainViewModel : ObservableObject
         MigrationPage = new OsMigrationPageViewModel(Queue, () => SelectedNav = PendingNav);
         FileRecoveryPage = new FileRecoveryPageViewModel(diskReader, shell, virtualDisks, RefreshAsync);
         BootPage = new BootRecoveryPageViewModel(bootTools ?? new NullBootTools(), rescueBuilder ?? new NullRescueMediaBuilder(), Queue, shell,
-            tableBackupRoot ?? Path.Combine(Path.GetTempPath(), "lasteast-none"), () => SelectedNav = PendingNav);
+            tableBackupRoot ?? Path.Combine(Path.GetTempPath(), "lasteast-none"), () => SelectedNav = PendingNav) { SystemInfo = systemInfo };
         BackupPage = new BackupPageViewModel(shell);
         HealthPage = new DiskHealthPageViewModel(healthProvider);
         SettingsPage.MonitorChanged += StartMonitor;

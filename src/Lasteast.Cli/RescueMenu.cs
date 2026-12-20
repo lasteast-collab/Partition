@@ -82,10 +82,28 @@ internal static partial class Cli
             var inv = await Inv();
             var wins = new WindowsInstallationProbe().Scan(inv);
             foreach (var w in wins)
+            {
                 Console.WriteLine($"  Installed: {w.FamilyName} on {w.Root} (disk {w.DiskNumber}){(w.State != InstallState.Ok ? "  [" + w.State + "]" : "")}");
+                if (Hibernated(w.Root))
+                {
+                    Console.WriteLine($"  !! Windows on {w.Root} was hibernated or shut down with Fast Startup. Its disks are not cleanly closed:");
+                    Console.WriteLine("     changing them now can lose data. Exit (12), start Windows, and use Restart (not Shut down) to come back here.");
+                }
+            }
             if (wins.Count == 0) Console.WriteLine("  No installed Windows found on unlocked drives.");
         }
         catch (Exception ex) { Console.WriteLine("  (disk list unavailable: " + ex.Message + ")"); }
+    }
+
+    private static bool Hibernated(string root)
+    {
+        try
+        {
+            using var f = new FileStream(Path.Combine(root, "hiberfil.sys"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> head = stackalloc byte[4];
+            return f.Read(head) == 4 && Lasteast.Core.Boot.RescueOnDisk.IsHibernationImage(head);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private static string DiskLine(DiskInfo d) =>

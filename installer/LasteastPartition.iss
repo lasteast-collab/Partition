@@ -61,6 +61,8 @@ Filename: "{app}\LasteastPartition.exe"; Description: "{cm:LaunchProgram,Lasteas
 ; "Keep checking when the app is closed" and "Start with Windows" (current user) are removed with the program
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""Lasteast Partition\Monitor"" /F"; Flags: runhidden; RunOnceId: "DelMonitorTask"
 Filename: "{sys}\reg.exe"; Parameters: "delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v LasteastPartition /f"; Flags: runhidden; RunOnceId: "DelRunKey"
+; Lasteast Rescue installed on this PC: its boot menu entry and files go too (the boot configuration is backed up first)
+Filename: "{app}\lasteast.exe"; Parameters: "rescue-boot remove"; Flags: runhidden; RunOnceId: "DelRescueBoot"
 
 [UninstallDelete]
 ; settings, logs and partition-table backups in %LOCALAPPDATA% are kept on purpose (they may be needed for a restore)
